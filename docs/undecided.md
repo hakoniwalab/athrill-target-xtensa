@@ -41,6 +41,7 @@ No public document was found that says it.
 | MEMCTL | keeps what is written | reads 0 | `specreg.h` has the register; nothing here depends on it |
 | Shifts with SAR 33 to 63 (only `wsr.sar` and `xsr.sar` can set that) | 64 bits move by SAR | another result | no document; compilers do not make it, and the random tests keep SAR at 32 or below |
 | PS after a reset | 0x1f: interrupt level 15 and EXCM | 0x0f | no document; a program sets PS before it needs it |
+| Reset of core 1 alone (bit 4), and the stall of a core through RTC_CNTL_OPTIONS0 and RTC_CNTL_SW_CPU_STALL * | the core starts at the reset vector; it stands still, and goes on. A core that is reset in a stall stands before its first instruction | not compared | TRM, "Low-power Management": the names and descriptions of the bits |
 | Reset of core 0 alone (RTC_CNTL_OPTIONS0 bit 5) * | core 0 starts at the reset vector, with cause 0x0c; peripherals and core 1 go on | nothing | TRM, "Reset and Clock": CPU Reset |
 | The clock of the CPU * | what SYSCLK_CONF and CPU_PER_CONF select, for CCOUNT and the timers of both cores too | always 240 MHz | TRM, "Reset and Clock", tables 7.2-1 and 7.2-2 |
 | Low 10 bits of VECBASE | read as zero | kept | `core-isa.h`: the vectors take 0x400 bytes, so a base is aligned to that |
@@ -61,7 +62,6 @@ No public document was found that says it.
 | The caches | every access to the window of the flash sees what the address table says now. A program that forgets to invalidate the cache works here, and not on the chip |
 | A program with bytes at both addresses of the same memory | the simulator says so and does not start, when they differ and neither is zero |
 | A reset of the chip | the cores, the interrupt matrix and the peripherals start again; all RAM keeps its bytes, as TRM 7.1 says for every reset but the one of the whole chip |
-| Reset of core 1 alone, and stalling a core through the RTC controller | the registers keep what is written |
 | A clock of the CPU above `DEVICE_CPU_FREQ` | the CPU has `DEVICE_CPU_FREQ`, and the simulator says so |
 | `rer`, `wer`: the registers of the debug units | reads are 0 and writes do nothing, as in esp-emu for the register that says whether a debugger is there. ESP-IDF asks for that one |
 | Breakpoints of the processor: IBREAKENABLE, DBREAKC, ICOUNTLEVEL other than 0 | the simulator stops and says so |

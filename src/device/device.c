@@ -138,11 +138,16 @@ static void apply_reset(XtensaDeviceState *device, uint64 clock)
 	uint32 i;
 
 	device->reset_system = FALSE;
-	device->reset_core0 = FALSE;
 	if (!system) {
-		esp32s3_reset_core0(device);
+		for (i = 0U; i < ATHRILL_ESP32S3_CORES; i++) {
+			if (device->reset_core[i]) {
+				device->reset_core[i] = FALSE;
+				esp32s3_reset_core(device, i);
+			}
+		}
 		return;
 	}
+	memset(device->reset_core, 0, sizeof(device->reset_core));
 	for (i = 0U; i < virtual_cpu.core_id_num; i++) {
 		xtensa_reset(&virtual_cpu.cores[i].core, cycles);
 	}
@@ -188,7 +193,7 @@ void device_supply_clock(DeviceClockType *clock)
 	if (device->runtime != NULL) {
 		if (device->tick_now || (clock->clock >= device->next_tick)) {
 			xtensa_board_tick(device, clock->clock);	/* may raise interrupts: before the cores */
-			if (device->reset_system || device->reset_core0) {
+			if (device->reset_system || device->reset_core[0] || device->reset_core[1]) {
 				apply_reset(device, clock->clock);
 			}
 		}

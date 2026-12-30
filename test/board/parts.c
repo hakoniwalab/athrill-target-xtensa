@@ -1,7 +1,7 @@
 /*
  * GPIO, PWM and I2C of the ESP32-S3, each with its interrupts: a pin that
- * follows its register, a pin with the LEDC on it, and a memory 24LC64 on I2C0
- * (parts.dts). What is printed does not depend on how fast the program runs.
+ * follows its register, a pin with the LEDC on it, and a memory 24LC64 on I2C0;
+ * then both A/D converters at the voltage of their calibration (parts.dts). What is printed does not depend on how fast the program runs.
  *
  * With GPIO_ONLY it ends after the first pin: in esp-emu no PWM reaches a pin,
  * and it has no such memory.
@@ -22,6 +22,10 @@
 #define PERIPHERAL_RESETS REGISTER(0x600c0020U)
 #define I2C0_BIT (1U << 7)
 #define LEDC_BIT (1U << 11)
+
+#define SENS(offset) REGISTER(0x60008800U + (offset))
+#define EFUSE_BLOCK1(word) REGISTER(0x60007044U + (4U * (word)))
+#define EFUSE_BLOCK2(word) REGISTER(0x6000705cU + (4U * (word)))
 
 #define SOURCE_GPIO 16U
 #define SOURCE_I2C0 42U
@@ -224,6 +228,46 @@ static void memory(void)
 	}
 	print_line(0U, "bytes that come back:", same);
 }
+
+/* One conversion on the channel with the number of its attenuation */
+static uint32_t convert(uint32_t adc2, uint32_t channel)
+{
+	uint32_t control = (adc2 != 0U) ? 0x30U : 0x0cU;
+	uint32_t value = (1U << 31) | (1U << (19U + channel)) | (1U << 18);
+
+	SENS((adc2 != 0U) ? 0x38U : 0x14U) = 0xe4U;	/* attenuations 0 to 3 on channels 0 to 3 */
+	SENS(control) = value;
+	SENS(control) = value | (1U << 17);
+	while ((SENS(control) & (1U << 16)) == 0U) {
+	}
+	return SENS(control) & 0xffffU;
+}
+
+/* The counts at 850 mV that ESP-IDF 5 works out from the eFuses, each from that of the next attenuation */
+static void adc(void)
+{
+	static const uint32_t bases[] = { 800U, 700U, 800U, 900U };
+	static const uint32_t more[] = { 40U, 10U, 20U, 15U };
+	uint32_t low = EFUSE_BLOCK2(6U);
+	uint32_t high = EFUSE_BLOCK2(7U);
+	const uint32_t adc1[] = {
+		(low >> 9) & 0xffU, (low >> 17) & 0xffU, ((low >> 25) | (high << 7)) & 0xffU, (high >> 1) & 0xffU
+	};
+	const uint32_t adc2[] = {
+		(high >> 9) & 0xffU, (high >> 17) & 0x7fU, (high >> 24) & 0x7fU, (EFUSE_BLOCK1(5U) >> 26) & 0x3fU
+	};
+	uint32_t count = 0U;
+	uint32_t same = 0U;
+	uint32_t i;
+
+	print_line(0U, "version of the calibration:", EFUSE_BLOCK2(4U) & 3U);
+	for (i = 4U; i-- > 0U;) {
+		count += bases[i] + adc1[i];
+		same += (convert(0U, i) == count) ? 1U : 0U;
+		same += (convert(1U, i) == (count + more[i] - adc2[i])) ? 1U : 0U;
+	}
+	print_line(0U, "conversions of 850 mV as the eFuses say:", same);
+}
 #endif
 
 int main(void)
@@ -238,6 +282,7 @@ int main(void)
 #ifndef GPIO_ONLY
 	pwm();
 	memory();
+	adc();
 #endif
 	print_text(0U, "S3 end\n");
 	return 0;

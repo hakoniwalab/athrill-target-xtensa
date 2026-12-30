@@ -311,8 +311,26 @@ static void request_cpu_reset(void *context, uint32 reason)
 	XtensaDeviceState *device = context;
 
 	(void)reason;
-	device->reset_core0 = TRUE;
+	device->reset_core[0] = TRUE;
 	device->tick_now = TRUE;
+}
+
+static void request_core_reset(void *context, uint32 core, uint32 reason)
+{
+	XtensaDeviceState *device = context;
+
+	(void)reason;
+	if (core < ATHRILL_ESP32S3_CORES) {
+		device->reset_core[core] = TRUE;
+		device->tick_now = TRUE;
+	}
+}
+
+static void set_core_stall(void *context, uint32 core, std_bool stall)
+{
+	if (core < ATHRILL_ESP32S3_CORES) {
+		esp32s3_stall(context, core, stall);
+	}
 }
 
 static void set_cpu_clock(void *context, uint64 hz)
@@ -369,6 +387,8 @@ const AthrillDeviceTargetOps xtensa_host_ops = {
 	.request_system_reset = request_system_reset,
 	.request_cpu_reset = request_cpu_reset,
 	.set_cpu_clock = set_cpu_clock,
+	.request_core_reset = request_core_reset,
+	.set_core_stall = set_core_stall,
 #ifdef ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE
 	.console_read = console_read,
 	.restoring = restoring,

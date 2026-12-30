@@ -44,7 +44,8 @@ typedef struct TargetDeviceState {
 	std_bool can_skip;		/* what they said last */
 	uint64 next_tick;		/* the clock of their next event */
 	std_bool reset_system;		/* a device asked for it: at the next clock */
-	std_bool reset_core0;
+	std_bool reset_core[ATHRILL_ESP32S3_CORES];
+	std_bool stalled[ATHRILL_ESP32S3_CORES];	/* by the RTC controller */
 	XtensaCpuClock cpu_clock;
 	RegisterWindow windows[MAX_REGISTER_WINDOWS];
 	NumericHostValue numeric_values[MAX_HOST_VALUES];

@@ -7,4 +7,6 @@ S3 core 0: 16 bytes for the memory: 1
 S3 core 0: it answers while it writes them: 0
 S3 core 0: milliseconds until it answers: 5
 S3 core 0: bytes that come back: 16
+S3 core 0: version of the calibration: 1
+S3 core 0: conversions of 850 mV as the eFuses say: 8
 S3 end

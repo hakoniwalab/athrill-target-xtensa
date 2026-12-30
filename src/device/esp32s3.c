@@ -24,6 +24,16 @@ static void update_lines(const XtensaDeviceState *device)
 	}
 }
 
+/* A core runs when neither its own control nor the RTC controller holds it. */
+static void update_stop(XtensaDeviceState *device, uint32 core)
+{
+	std_bool stands = (core == 1U) && (athrill_esp32s3_core1_mode(&device->core1) != ATHRILL_ESP32S3_CORE1_RUNS);
+
+	if (core < virtual_cpu.core_id_num) {
+		xtensa_stop(&virtual_cpu.cores[core].core, stands || device->stalled[core]);
+	}
+}
+
 static void update_core1(XtensaDeviceState *device, AthrillEsp32s3Core1Mode before)
 {
 	AthrillEsp32s3Core1Mode mode = athrill_esp32s3_core1_mode(&device->core1);
@@ -37,7 +47,7 @@ static void update_core1(XtensaDeviceState *device, AthrillEsp32s3Core1Mode befo
 		xtensa_reset(core, virtual_cpu.cores[0].core.clock);
 		update_lines(device);
 	}
-	xtensa_stop(core, mode != ATHRILL_ESP32S3_CORE1_RUNS);
+	update_stop(device, 1U);
 }
 
 static uint32 matrix_window(uint64 address, uint32 *offset)
@@ -114,17 +124,23 @@ void esp32s3_reset(XtensaDeviceState *device)
 	athrill_esp32s3_intmtx_reset(&device->intmtx);
 	athrill_esp32s3_core1_reset(&device->core1);
 	update_lines(device);
-	if (virtual_cpu.core_id_num > 1U) {
-		xtensa_stop(&virtual_cpu.cores[1].core, TRUE);
+	update_stop(device, 0U);
+	update_stop(device, 1U);
+}
+
+void esp32s3_reset_core(XtensaDeviceState *device, uint32 core)
+{
+	if (core < virtual_cpu.core_id_num) {
+		xtensa_reset(&virtual_cpu.cores[core].core, virtual_cpu.cores[0].core.clock);
+		update_lines(device);
+		update_stop(device, core);
 	}
 }
 
-void esp32s3_reset_core0(XtensaDeviceState *device)
+void esp32s3_stall(XtensaDeviceState *device, uint32 core, std_bool stall)
 {
-	TargetCoreType *core = &virtual_cpu.cores[0].core;
-
-	xtensa_reset(core, core->clock);
-	update_lines(device);
+	device->stalled[core] = stall;
+	update_stop(device, core);
 }
 
 void esp32s3_set_source(XtensaDeviceState *device, uint32 source, std_bool level)

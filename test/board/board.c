@@ -19,6 +19,13 @@ uint32_t core1_stack[2048] __attribute__((aligned(16)));
 #define CONTROL_CLOCK 2U
 #define CONTROL_RESET 4U
 #define MESSAGE REGISTER(0x600c0004U)
+/* The RTC controller: SW_STALL_APPCPU_C0 and SW_APPCPU_RST, the causes of the last resets, SW_STALL_APPCPU_C1 */
+#define RTC_OPTIONS REGISTER(0x60008000U)
+#define RTC_STALL_C0 2U
+#define RTC_RESET_CORE1 0x10U
+#define RTC_CAUSES REGISTER(0x60008038U)
+#define RTC_STALL REGISTER(0x600080bcU)
+#define RTC_STALL_C1 0x02100000U
 #define FROM_CPU_ADDRESS(n) (0x600c0030U + (4U * (n)))
 #define FROM_CPU(n) REGISTER(FROM_CPU_ADDRESS(n))
 #define SOURCE_TIMG0 50U
@@ -218,6 +225,34 @@ static void stop_core1(void)
 	print_line(0U, "interrupts that it has taken:", knocks());
 }
 
+/* What ESP-IDF does with the other core before a restart */
+static void stop_core1_by_rtc(void)
+{
+	uint32_t options = RTC_OPTIONS;
+
+	RTC_STALL = RTC_STALL_C1;
+	BARRIER();
+	print_line(0U, "it runs with half of the RTC controller's stall:", is_alive());
+	RTC_OPTIONS = options | RTC_STALL_C0;
+	BARRIER();
+	wait_clocks(1000U);
+	print_line(0U, "it runs with both halves:", is_alive());
+	RTC_OPTIONS = options | RTC_STALL_C0 | RTC_RESET_CORE1;
+	BARRIER();
+	wait_clocks(1000U);
+	print_line(0U, "it runs after a reset in the stall:", is_alive());
+	RTC_STALL = 0U;
+	RTC_OPTIONS = options;
+	BARRIER();
+	print_line(0U, "it runs after the stall:", is_alive());
+	print_line(0U, "it has started:", starts);
+	RTC_OPTIONS = options | RTC_RESET_CORE1;
+	BARRIER();
+	print_line(0U, "it runs after a reset:", is_alive());
+	print_line(0U, "it has started:", starts);
+	print_line(0U, "the cause of its reset:", (RTC_CAUSES >> 6) & 63U);
+}
+
 /* Core 1 sleeps for ever. A stall does not wake it. */
 static void stop_sleeping_core1(void)
 {
@@ -243,6 +278,7 @@ int main(void)
 	start_core1();
 #ifdef STOP_CORE1
 	stop_core1();
+	stop_core1_by_rtc();
 #endif
 	step = 1U;
 	alarms(0U);

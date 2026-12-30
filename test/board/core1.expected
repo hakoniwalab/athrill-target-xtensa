@@ -15,6 +15,14 @@ S3 core 0: it has started: 2
 S3 core 0: its CCOUNT began near 0: 1
 S3 core 0: it saw the interrupt from the start: 1
 S3 core 0: interrupts that it has taken: 1
+S3 core 0: it runs with half of the RTC controller's stall: 1
+S3 core 0: it runs with both halves: 0
+S3 core 0: it runs after a reset in the stall: 0
+S3 core 0: it runs after the stall: 1
+S3 core 0: it has started: 3
+S3 core 0: it runs after a reset: 1
+S3 core 0: it has started: 4
+S3 core 0: the cause of its reset: 12
 S3 core 0: alarms of the system timer: 20
 S3 core 0: alarms of its timer: 1
 S3 core 1: alarms of the system timer: 20
