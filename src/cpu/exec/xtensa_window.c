@@ -53,6 +53,7 @@ static void raise(TargetCoreType *core, uint32 old_base, uint32 vector)
 	core->reg.ps = (core->reg.ps & ~XTENSA_PS_OWB) | XTENSA_PS_EXCM | (old_base << XTENSA_PS_OWB_SHIFT);
 	core->next_pc = core->reg.vecbase + vector;
 	xtensa_update_window(core);
+	xtensa_update_interrupts(core);
 }
 
 /* The handler sees the window that is in the way: its size says which handler. */
@@ -119,7 +120,7 @@ XTENSA_EXECUTE(ENTRY)
 	uint32 stack;
 
 	if (!exceptions_on(core) || ((uint32)VALUE(0) >= XTENSA_WINDOW_UNIT)) {
-		return xtensa_fault(core, "entry without the window, and there are no exceptions yet", core->reg.ps);
+		return xtensa_exception(core, XTENSA_CAUSE_ILLEGAL);
 	}
 	if (steps > core->window_free) {
 		xtensa_window_overflow(core);
@@ -156,7 +157,7 @@ XTENSA_EXECUTE(RETW)
 
 	(void)instruction;
 	if (!exceptions_on(core) || (steps == 0U) || ((found != 0U) && (found != steps))) {
-		return xtensa_fault(core, "retw without a window to return to, and there are no exceptions yet", return_address);
+		return xtensa_exception(core, XTENSA_CAUSE_ILLEGAL);
 	}
 	core->reg.window_base = step(old_base, XTENSA_WINDOW_STEPS - steps);
 	if (found == 0U) {
@@ -177,6 +178,7 @@ static Std_ReturnType return_from_window(TargetCoreType *core, uint32 window_sta
 	core->reg.ps &= ~XTENSA_PS_EXCM;
 	core->next_pc = core->reg.epc[1];
 	xtensa_update_window(core);
+	xtensa_update_interrupts(core);
 	return STD_E_OK;
 }
 
@@ -205,7 +207,7 @@ XTENSA_EXECUTE(MOVSP)
 	uint32 stack = AR(1);
 
 	if (exceptions_on(core) && (caller_steps(core) == 0U)) {
-		return xtensa_fault(core, "movsp with the caller on the stack, and there are no exceptions yet", stack);
+		return xtensa_exception(core, XTENSA_CAUSE_ALLOCA);
 	}
 	AR(0) = stack;
 	return STD_E_OK;

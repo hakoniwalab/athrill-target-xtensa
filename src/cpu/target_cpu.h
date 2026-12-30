@@ -22,6 +22,7 @@ typedef struct { uint32 code; } OpDecodedCodeType;
 
 #define XTENSA_PS_INTLEVEL 0x0000000fU
 #define XTENSA_PS_EXCM 0x00000010U
+#define XTENSA_PS_UM 0x00000020U	/* which vector an exception takes */
 #define XTENSA_PS_OWB 0x00000f00U	/* WINDOWBASE before a window exception */
 #define XTENSA_PS_OWB_SHIFT 8U
 #define XTENSA_PS_CALLINC 0x00030000U	/* how far the next ENTRY moves the window */
@@ -29,6 +30,7 @@ typedef struct { uint32 code; } OpDecodedCodeType;
 #define XTENSA_PS_WOE 0x00040000U	/* window exceptions are on */
 
 #define XTENSA_LEVEL_NUM 8U		/* interrupt levels; index 0 is not used */
+#define XTENSA_TIMER_NUM 3U
 
 #define XTENSA_PAGE_SIZE 4096U
 #define XTENSA_PAGE_MASK (XTENSA_PAGE_SIZE - 1U)
@@ -87,7 +89,18 @@ typedef struct {
 	uint32 vecbase;
 	uint32 exccause;
 	uint32 excvaddr;
+	uint32 interrupt;	/* a bit for each of the 32 interrupts */
+	uint32 intenable;
+	uint32 ccount_offset;	/* CCOUNT is the clock plus this */
+	uint32 ccompare[XTENSA_TIMER_NUM];
 	uint32 cpenable;
+	uint32 memctl;		/* what is written, without an effect, up to dbreaka */
+	uint32 atomctl;
+	uint32 ddr;
+	uint32 icount;
+	uint32 ibreaka[2];
+	uint32 dbreaka[2];
+	uint32 debugcause;
 	uint32 misc[4];
 	uint32 threadptr;
 } CpuRegisterType;
@@ -97,10 +110,13 @@ typedef struct TargetCoreTypeTag {
 	CpuRegisterType reg;
 	uint32 next_pc;		/* where execution goes on after this instruction */
 	uint64 instructions;	/* since reset */
-	std_bool is_halt;
+	std_bool is_halt;	/* until an interrupt */
 	const char *fault;	/* why the simulator stopped the core; NULL: running */
 	uint32 fault_address;
 	/* The rest follows from the state above and from memory: a snapshot leaves it out. */
+	uint64 clock;		/* the machine's clock */
+	uint64 timer_clock[XTENSA_TIMER_NUM];	/* when CCOUNT is CCOMPARE the next time */
+	uint64 event_clock;	/* no timer and no interrupt has to be looked at before */
 	uint32 window_free;	/* steps of the window without registers of a caller: 0 to 3 */
 	XtensaMemoryWindow memory_window;
 	XtensaDecodePage *code_page;

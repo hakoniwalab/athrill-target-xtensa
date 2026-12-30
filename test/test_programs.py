@@ -5,6 +5,7 @@ Usage: test/test_programs.py <athrill3>
 
 With ATHRILL_TEST_MACHINES=1 also two machines in one process.
 """
+import itertools
 import os
 import pathlib
 import re
@@ -22,12 +23,15 @@ TIMEOUT = 1
 
 # What the first instruction is changed to, and why the simulator then stops
 STOPS = (
-    ("000000", "does not have the instruction yet", "(ill)"),
     ("ffffff31", "does not have the instruction yet", "(ee.vmulas.s8.qacc.ld.ip.qup)"),
-    ("00000c", "no instruction of this processor", "(?)"),
-    ("42a000420400", "load from an address without memory", "(l8ui)"),
-    ("42a000424400", "store to an address without memory", "(s8i)"),
+    ("42af00420400", "load from an address without memory", "(l8ui)"),
+    ("42af00424400", "store to an address without memory", "(s8i)"),
 )
+
+
+PROGRAMS = ("instructions/instructions", "window/window-O2", "window/window-O0",
+            "window/interrupts-O2", "window/interrupts-O0",
+            "exception/exception", "exception/differences")
 
 
 def run(athrill, arguments, folder):
@@ -37,10 +41,12 @@ def run(athrill, arguments, folder):
 
 
 def compared(athrill, folder):
-    """Programs that print what they worked out; esp-emu made the expected text."""
+    """Programs that print what they worked out: test/build.sh has the expected text."""
     memory = TEST / "instructions" / "memory.txt"
-    for program in ("instructions/instructions", "window/window-O2", "window/window-O0"):
-        status, output = run(athrill, ["-c1", "-m", memory, "-t", 30000000,
+    skip = folder / "skip.txt"
+    skip.write_text("DEBUG_FUNC_ENABLE_SKIP_CLOCK 1\n")
+    for program, more in itertools.product(PROGRAMS, ([], ["-d", skip])):
+        status, output = run(athrill, ["-c1", "-m", memory, *more, "-t", 60000000,
                                        TEST / f"{program}.elf"], folder)
         lines = [line for line in output.splitlines()
                  if re.fullmatch(r"([0-9a-f]{8} )*[0-9a-f]{8}|end", line)]
@@ -49,7 +55,7 @@ def compared(athrill, folder):
             different = [i for i, pair in enumerate(zip(lines, expected)) if pair[0] != pair[1]]
             fail(f"{program}: {len(lines)} of {len(expected)} lines, "
                  f"different: {different[:10]}", status, output[-600:])
-        print(f"{program}: {len(lines) - 1} lines as esp-emu")
+        print(f"{program}: {len(lines) - 1} lines as expected{', time skipped' if more else ''}")
 
 
 def fail(name, status, output):

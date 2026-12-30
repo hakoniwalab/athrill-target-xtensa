@@ -59,6 +59,7 @@ set(XTENSA_CPU_SOURCES
   src/cpu/exec/xtensa_branch.c
   src/cpu/exec/xtensa_exec.c
   src/cpu/exec/xtensa_integer.c
+  src/cpu/exec/xtensa_exception.c
   src/cpu/exec/xtensa_load_store.c
   src/cpu/exec/xtensa_mac16.c
   src/cpu/exec/xtensa_memory.c

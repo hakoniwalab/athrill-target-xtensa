@@ -2,7 +2,7 @@
 
 The Xtensa target of [Athrill](https://github.com/toppers/athrill). Its first chip is to be the ESP32-S3, which has two Xtensa LX7 cores.
 
-**It is at its very beginning.** The decoder knows all instructions of the ESP32-S3, and those of the integer core can be executed: arithmetic, shifts, loads and stores, branches, loops, the register window with its exceptions, booleans and MAC16. Other exceptions, interrupts, timers, floating point and the PIE extension are not there yet, and no program for a real board runs. The plan, its stages and what counts as done are in [the first issue](https://github.com/hakoniwalab/athrill-target-xtensa/issues/1).
+**It is at its very beginning.** The decoder knows all instructions of the ESP32-S3, and those of the integer core can be executed: arithmetic, shifts, loads and stores, branches, loops, the register window, booleans and MAC16. Exceptions, the interrupt levels, the timers of the core and `waiti` are there too. The chip's peripherals, floating point and the PIE extension are not there yet, and no program for a real board runs. The plan, its stages and what counts as done are in [the first issue](https://github.com/hakoniwalab/athrill-target-xtensa/issues/1).
 
 The goal is to start the official [AtomVM](https://github.com/atomvm/AtomVM) image for the ESP32-S3 unmodified, together with a robot in a simulation, and to save and restore both at any moment.
 
@@ -30,7 +30,7 @@ ctest --test-dir build
 
 ## How the instructions are checked
 
-The same program runs here and on Espressif's [esp-emu](https://github.com/espressif/esp-emulator), and both have to print the same: 200 random programs of 8 instructions, and C programs whose calls are deeper than the registers. `test/build.sh` makes the programs and the expected output; `ctest` needs neither the toolchain nor esp-emu. Where the public documents and esp-emu leave something open, [docs/undecided.md](docs/undecided.md) says what this simulator does.
+The same program runs here and on Espressif's [esp-emu](https://github.com/espressif/esp-emulator), and both have to print the same: 200 random programs of 8 instructions, C programs whose calls are deeper than the registers, the same C programs while interrupts of three levels come all the time, and exceptions and interrupts one by one with what the processor tells their handlers. `test/build.sh` makes the programs and the expected output; `ctest` needs neither the toolchain nor esp-emu. Where the public documents and esp-emu leave something open, [docs/undecided.md](docs/undecided.md) says what this simulator does.
 
 ## License
 

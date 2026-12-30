@@ -14,6 +14,33 @@
  */
 extern const XtensaExecutor xtensa_executors[XTENSA_INSTRUCTION_NUM];
 
+/* EXCCAUSE */
+#define XTENSA_CAUSE_ILLEGAL 0U
+#define XTENSA_CAUSE_SYSCALL 1U
+#define XTENSA_CAUSE_INTERRUPT 4U	/* of level 1 */
+#define XTENSA_CAUSE_ALLOCA 5U		/* movsp */
+#define XTENSA_CAUSE_DIVISION 6U
+#define XTENSA_CAUSE_ALIGNMENT 9U
+#define XTENSA_CAUSE_FETCH_PROHIBITED 20U
+#define XTENSA_CAUSE_LOAD_PROHIBITED 28U
+#define XTENSA_CAUSE_STORE_PROHIBITED 29U
+
+/*
+ * The instruction has no result, and the program goes on in the handler of the
+ * exception. An executor returns the result of these: XTENSA_E_EXCEPTION.
+ */
+#define XTENSA_E_EXCEPTION 100
+Std_ReturnType xtensa_exception(TargetCoreType *core, uint32 cause);
+Std_ReturnType xtensa_address_exception(TargetCoreType *core, uint32 cause, uint32 address);
+
+/* core->clock has reached core->event_clock: timers, and an interrupt before the next instruction */
+void xtensa_run_event(TargetCoreType *core);
+/* After a change of PS, INTERRUPT or INTENABLE */
+void xtensa_update_interrupts(TargetCoreType *core);
+/* After a change of CCOUNT or CCOMPARE */
+void xtensa_update_timers(TargetCoreType *core);
+void xtensa_write_ccompare(TargetCoreType *core, uint32 timer, uint32 value);
+
 /* The simulator cannot go on; the reason is printed with the instruction. */
 Std_ReturnType xtensa_fault(TargetCoreType *core, const char *reason, uint32 address);
 

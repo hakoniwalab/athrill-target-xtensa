@@ -1,6 +1,6 @@
 /*
- * The target's devices. There are none yet beside the console of the memory
- * map (mpu_config.c).
+ * The target's devices. There are none yet beside the timers in the cores
+ * (xtensa_exception.c) and the console of the memory map (mpu_config.c).
  */
 #include "cpu.h"
 #include "cpu_config_ops.h"
@@ -82,8 +82,21 @@ void device_reset(CpuType *cpu, DeviceClockType *clock)
 
 void device_supply_clock(DeviceClockType *clock)
 {
+	CpuType *cpu = &virtual_cpu;
+	uint32 i;
+
 	clock->can_skip_clock = TRUE;
 	clock->min_intr_interval = DEVICE_CLOCK_MAX_INTERVAL;
+	for (i = 0U; i < cpu->core_id_num; i++) {
+		TargetCoreType *core = &cpu->cores[i].core;
+		uint64 interval;
+
+		core->clock = clock->clock;
+		interval = (core->event_clock > core->clock) ? (core->event_clock - core->clock) : 1U;
+		if (interval < clock->min_intr_interval) {
+			clock->min_intr_interval = interval;
+		}
+	}
 }
 
 void device_get_clock(DeviceClockType *clock)

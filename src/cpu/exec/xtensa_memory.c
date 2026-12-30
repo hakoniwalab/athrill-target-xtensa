@@ -14,6 +14,21 @@ Std_ReturnType xtensa_fault(TargetCoreType *core, const char *reason, uint32 add
 	return STD_E_SEGV;
 }
 
+/* Below this address the chip has nothing: a pointer that is NULL, or not much more */
+#define LOWEST_ADDRESS 0x3c000000U
+
+/*
+ * Nothing is at the address. An exception where the chip has nothing either;
+ * elsewhere the simulator may miss a device, and has to say so.
+ */
+static Std_ReturnType no_memory(TargetCoreType *core, uint32 cause, const char *reason, uint32 address)
+{
+	if (address < LOWEST_ADDRESS) {
+		return xtensa_address_exception(core, cause, address);
+	}
+	return xtensa_fault(core, reason, address);
+}
+
 /* The host's memory at the address; NULL when it is none for all of the size */
 static uint8 *host_memory(TargetCoreType *core, uint32 address, uint32 size, std_bool write)
 {
@@ -57,7 +72,10 @@ Std_ReturnType xtensa_load(TargetCoreType *core, uint32 address, uint32 size, ui
 		err = bus_get_data8(core->core_id, address, &byte);
 		*value = byte;
 	}
-	return (err == STD_E_OK) ? STD_E_OK : xtensa_fault(core, "load from an address without memory or device", address);
+	if (err != STD_E_OK) {
+		return no_memory(core, XTENSA_CAUSE_LOAD_PROHIBITED, "load from an address without memory or device", address);
+	}
+	return STD_E_OK;
 }
 
 Std_ReturnType xtensa_store(TargetCoreType *core, uint32 address, uint32 size, uint32 value)
@@ -78,7 +96,10 @@ Std_ReturnType xtensa_store(TargetCoreType *core, uint32 address, uint32 size, u
 	else {
 		err = bus_put_data8(core->core_id, address, (uint8)value);
 	}
-	return (err == STD_E_OK) ? STD_E_OK : xtensa_fault(core, "store to an address without memory or device", address);
+	if (err != STD_E_OK) {
+		return no_memory(core, XTENSA_CAUSE_STORE_PROHIBITED, "store to an address without memory or device", address);
+	}
+	return STD_E_OK;
 }
 
 static void free_page(XtensaDecodePage *page)
@@ -162,9 +183,10 @@ static Std_ReturnType decode(TargetCoreType *core, uint32 code, XtensaDecodedIns
 {
 	entry->mask = 0xffffffffU >> (32U - (8U * xtensa_instruction_length((uint8)code)));
 	entry->code = code & entry->mask;
-	entry->execute = NULL;
 	if (!xtensa_decode(entry->code, core->reg.pc, &entry->instruction)) {
-		return xtensa_fault(core, "no instruction of this processor", entry->code);
+		entry->instruction.id = XTENSA_ILL;	/* no instruction of this processor */
+		entry->instruction.length = xtensa_instruction_length((uint8)code);
+		entry->instruction.operand_count = 0U;
 	}
 	entry->execute = xtensa_executors[entry->instruction.id];
 	entry->window_steps = window_steps(&entry->instruction);
@@ -183,7 +205,7 @@ static Std_ReturnType fetch_bytes(TargetCoreType *core, XtensaDecodedInstruction
 		uint8 *byte;
 
 		if (mpu_get_host_memory(core->core_id, pc + i, 1U, FALSE, &byte) != STD_E_OK) {
-			return xtensa_fault(core, "code outside the memory", pc + i);
+			return no_memory(core, XTENSA_CAUSE_FETCH_PROHIBITED, "code outside the memory", pc + i);
 		}
 		code |= (uint32)*byte << (8U * i);
 		length = xtensa_instruction_length((uint8)code);

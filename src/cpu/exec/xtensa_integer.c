@@ -149,7 +149,7 @@ XTENSA_EXECUTE(id) \
 { \
 	uint32 result; \
 	if (AR(2) == 0U) { \
-		return xtensa_fault(core, "division by zero, and there are no exceptions yet", 0U); \
+		return xtensa_exception(core, XTENSA_CAUSE_DIVISION); \
 	} \
 	result = (value); \
 	AR(0) = result; \

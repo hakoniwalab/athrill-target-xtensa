@@ -24,11 +24,12 @@ static std_bool is_branch_to_self(CoreIdType core_id, AthrillAddrType pc)
 		&& (entry->instruction.id == XTENSA_J) && ((uint32)entry->instruction.operand[0] == pc);
 }
 
-/* There are no interrupts yet. */
+/* No interrupt is waiting for the core. */
 static std_bool halt_ready(CoreIdType core_id)
 {
-	(void)core_id;
-	return TRUE;
+	const TargetCoreType *core = &virtual_cpu.cores[core_id].core;
+
+	return core->clock < core->event_clock;
 }
 
 static const AthrillIdleSpinHaltTargetOps idle_spin_halt_ops = {
@@ -73,6 +74,7 @@ void cpu_reset(CoreIdType id)
 	core->reg.ps = XTENSA_PS_INTLEVEL | XTENSA_PS_EXCM;
 	core->reg.vecbase = XTENSA_RESET_VECBASE;
 	xtensa_update_window(core);
+	xtensa_update_timers(core);
 }
 
 static void report_stop(const TargetCoreType *core, const XtensaDecodedInstruction *entry)
@@ -98,10 +100,10 @@ static Std_ReturnType execute_one(CpuCoreType *cpu_core)
 	single.instruction.id = XTENSA_INSTRUCTION_NUM;
 	err = xtensa_fetch(core, &single, &entry);
 	if ((err == STD_E_OK) && (entry->window_steps > core->window_free)) {
+		/* Its handler begins in this clock. */
 		xtensa_window_overflow(core);
 		core->reg.pc = core->next_pc;
-		cpu_core->elaps++;
-		return STD_E_OK;
+		err = xtensa_fetch(core, &single, &entry);
 	}
 	if (err == STD_E_OK) {
 		uint32 following = core->reg.pc + entry->instruction.length;
@@ -117,12 +119,14 @@ static Std_ReturnType execute_one(CpuCoreType *cpu_core)
 			core->next_pc = core->reg.lbeg;
 		}
 	}
-	if (err != STD_E_OK) {
+	if (err == STD_E_OK) {
+		core->instructions++;
+	}
+	else if (err != XTENSA_E_EXCEPTION) {
 		report_stop(core, entry);
 		return err;
 	}
 	core->reg.pc = core->next_pc;
-	core->instructions++;
 	cpu_core->elaps++;
 	return STD_E_OK;
 }
@@ -131,9 +135,13 @@ Std_ReturnType cpu_supply_clock_for(CpuType *cpu, CoreIdType id)
 {
 	CpuCoreType *cpu_core = &cpu->cores[id];
 	TargetCoreType *core = &cpu_core->core;
-	uint32 pc = core->reg.pc;
+	uint32 pc;
 	Std_ReturnType err;
 
+	if (core->clock >= core->event_clock) {
+		xtensa_run_event(core);
+	}
+	pc = core->reg.pc;
 	if (core->is_halt || ((pc == cpu->halt.idle_pc) && athrill_idle_spin_halt_before_execute(id))) {
 		cpu_core->elaps++;
 		return STD_E_OK;

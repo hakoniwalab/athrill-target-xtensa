@@ -1,6 +1,5 @@
 /*
- * Special registers and user registers. Those of exceptions, interrupts and
- * timers only keep what is written so far, or are not there yet.
+ * Special registers and user registers.
  */
 #include "xtensa_execute.h"
 #include <stddef.h>
@@ -9,15 +8,23 @@ typedef enum {
 	SR_LBEG = 0, SR_LEND = 1, SR_LCOUNT = 2, SR_SAR = 3, SR_BR = 4, SR_SCOMPARE1 = 12,
 	SR_ACCLO = 16, SR_ACCHI = 17, SR_M0 = 32,
 	SR_WINDOWBASE = 72, SR_WINDOWSTART = 73,
+	SR_IBREAKENABLE = 96, SR_MEMCTL = 97, SR_ATOMCTL = 99, SR_DDR = 104, SR_IBREAKA0 = 128, SR_DBREAKA0 = 144,
+	SR_DBREAKC0 = 160, SR_CONFIGID0 = 176, SR_CONFIGID1 = 208,
 	SR_EPC1 = 177, SR_DEPC = 192, SR_EPS2 = 194, SR_EXCSAVE1 = 209, SR_CPENABLE = 224,
-	SR_PS = 230, SR_VECBASE = 231, SR_EXCCAUSE = 232, SR_EXCVADDR = 238, SR_MISC0 = 244
+	SR_INTERRUPT = 226, SR_INTCLEAR = 227, SR_INTENABLE = 228,
+	SR_PS = 230, SR_VECBASE = 231, SR_EXCCAUSE = 232, SR_DEBUGCAUSE = 233, SR_CCOUNT = 234, SR_PRID = 235,
+	SR_ICOUNT = 236, SR_ICOUNTLEVEL = 237, SR_EXCVADDR = 238, SR_CCOMPARE0 = 240, SR_MISC0 = 244
 } SpecialRegister;
 
 #define UR_THREADPTR 231
 
+#define SOFTWARE_INTERRUPTS 0x20000080U	/* the only ones that a program sets and clears */
+#define CONFIGID0 0xc2f0fffeU		/* of the ESP32-S3: core-isa.h of ESP-IDF */
+#define CONFIGID1 0x23090f1fU
+
 #define FIELD(member, bits) { (uint16)offsetof(CpuRegisterType, member), (bits) }
 
-/* Where a register is, and the bits it has; bits 0: not here yet */
+/* Where a register is, and the bits it has; bits 0: special_register_function() has it, or nothing */
 typedef struct {
 	uint16 offset;
 	uint32 bits;
@@ -59,6 +66,15 @@ static const RegisterField special_registers[256] = {
 	[SR_EXCSAVE1 + 4] = FIELD(excsave[5], 0xffffffffU),
 	[SR_EXCSAVE1 + 5] = FIELD(excsave[6], 0xffffffffU),
 	[SR_EXCSAVE1 + 6] = FIELD(excsave[7], 0xffffffffU),
+	[SR_MEMCTL] = FIELD(memctl, 0xffffffffU),
+	[SR_ATOMCTL] = FIELD(atomctl, 0x3fU),
+	[SR_DDR] = FIELD(ddr, 0xffffffffU),
+	[SR_IBREAKA0] = FIELD(ibreaka[0], 0xffffffffU),
+	[SR_IBREAKA0 + 1] = FIELD(ibreaka[1], 0xffffffffU),
+	[SR_DBREAKA0] = FIELD(dbreaka[0], 0xffffffffU),
+	[SR_DBREAKA0 + 1] = FIELD(dbreaka[1], 0xffffffffU),
+	[SR_ICOUNT] = FIELD(icount, 0xffffffffU),
+	[SR_INTENABLE] = FIELD(intenable, 0xffffffffU),
 	[SR_CPENABLE] = FIELD(cpenable, 0xffU),
 	[SR_PS] = FIELD(ps, 0x0007ffffU),
 	[SR_VECBASE] = FIELD(vecbase, 0xfffffc00U),
@@ -70,28 +86,122 @@ static const RegisterField special_registers[256] = {
 	[SR_MISC0 + 3] = FIELD(misc[3], 0xffffffffU),
 };
 
-/* NULL: the simulator stops, and says so. */
 static uint32 *special_register(TargetCoreType *core, uint32 number)
 {
-	if (special_registers[number].bits == 0U) {
-		(void)xtensa_fault(core, "this simulator does not have the special register yet", number);
-		return NULL;
-	}
 	return (uint32 *)(void *)((uint8 *)&core->reg + special_registers[number].offset);
 }
 
-/* ACCHI has 8 bits, and is read with their sign. */
-static uint32 register_value(uint32 number, uint32 value)
+static Std_ReturnType no_special_register(TargetCoreType *core, uint32 number)
 {
-	return (number == SR_ACCHI) ? (uint32)(sint32)(sint8)value : value;
+	return xtensa_fault(core, "this simulator does not have the special register", number);
 }
 
-static void write_special_register(TargetCoreType *core, uint32 *place, uint32 number, uint32 value)
+/* Registers that are more than a place for a value */
+static Std_ReturnType read_function(TargetCoreType *core, uint32 number, uint32 *value)
 {
-	*place = value & special_registers[number].bits;
-	if ((number == SR_WINDOWBASE) || (number == SR_WINDOWSTART) || (number == SR_PS)) {
-		xtensa_update_window(core);
+	switch (number) {
+	case SR_INTERRUPT:
+		*value = core->reg.interrupt;
+		return STD_E_OK;
+	case SR_CCOUNT:
+		*value = (uint32)core->clock + core->reg.ccount_offset;
+		return STD_E_OK;
+	case SR_CCOMPARE0:
+	case SR_CCOMPARE0 + 1:
+	case SR_CCOMPARE0 + 2:
+		*value = core->reg.ccompare[number - SR_CCOMPARE0];
+		return STD_E_OK;
+	case SR_DEBUGCAUSE:
+		*value = core->reg.debugcause;
+		return STD_E_OK;
+	case SR_PRID:
+		*value = (core->core_id == 0U) ? 0xcdcdU : 0xababU;
+		return STD_E_OK;
+	case SR_CONFIGID0:
+		*value = CONFIGID0;
+		return STD_E_OK;
+	case SR_CONFIGID1:
+		*value = CONFIGID1;
+		return STD_E_OK;
+	case SR_IBREAKENABLE:
+	case SR_DBREAKC0:
+	case SR_DBREAKC0 + 1:
+	case SR_ICOUNTLEVEL:
+		*value = 0U;
+		return STD_E_OK;
+	default:
+		return no_special_register(core, number);
 	}
+}
+
+static Std_ReturnType write_function(TargetCoreType *core, uint32 number, uint32 value)
+{
+	switch (number) {
+	case SR_INTERRUPT:
+		core->reg.interrupt |= value & SOFTWARE_INTERRUPTS;
+		xtensa_update_interrupts(core);
+		return STD_E_OK;
+	case SR_INTCLEAR:
+		core->reg.interrupt &= ~(value & SOFTWARE_INTERRUPTS);
+		xtensa_update_interrupts(core);
+		return STD_E_OK;
+	case SR_CCOUNT:
+		core->reg.ccount_offset = value - (uint32)core->clock;
+		xtensa_update_timers(core);
+		return STD_E_OK;
+	case SR_CCOMPARE0:
+	case SR_CCOMPARE0 + 1:
+	case SR_CCOMPARE0 + 2:
+		xtensa_write_ccompare(core, number - SR_CCOMPARE0, value);
+		return STD_E_OK;
+	case SR_IBREAKENABLE:
+	case SR_DBREAKC0:
+	case SR_DBREAKC0 + 1:
+	case SR_ICOUNTLEVEL:
+		if (value == 0U) {
+			return STD_E_OK;
+		}
+		return xtensa_fault(core, "this simulator does not have the breakpoints of the processor", value);
+	default:
+		return no_special_register(core, number);
+	}
+}
+
+/* ACCHI has 8 bits, and is read with their sign. */
+static Std_ReturnType read_special_register(TargetCoreType *core, uint32 number, uint32 *value)
+{
+	if (special_registers[number].bits == 0U) {
+		return read_function(core, number, value);
+	}
+	*value = *special_register(core, number);
+	if (number == SR_ACCHI) {
+		*value = (uint32)(sint32)(sint8)*value;
+	}
+	return STD_E_OK;
+}
+
+static Std_ReturnType write_special_register(TargetCoreType *core, uint32 number, uint32 value)
+{
+	if (special_registers[number].bits == 0U) {
+		return write_function(core, number, value);
+	}
+	*special_register(core, number) = value & special_registers[number].bits;
+	switch (number) {
+	case SR_PS:
+		xtensa_update_window(core);
+		xtensa_update_interrupts(core);
+		break;
+	case SR_WINDOWBASE:
+	case SR_WINDOWSTART:
+		xtensa_update_window(core);
+		break;
+	case SR_INTENABLE:
+		xtensa_update_interrupts(core);
+		break;
+	default:
+		break;
+	}
+	return STD_E_OK;
 }
 
 XTENSA_EXECUTE(NOP)
@@ -104,47 +214,32 @@ XTENSA_EXECUTE(NOP)
 /* rsr at, number */
 XTENSA_EXECUTE(RSR)
 {
-	const uint32 *place = special_register(core, UNSIGNED_VALUE(1));
+	uint32 value;
+	Std_ReturnType err = read_special_register(core, UNSIGNED_VALUE(1), &value);
 
-	if (place == NULL) {
-		return STD_E_SEGV;
+	if (err == STD_E_OK) {
+		AR(0) = value;
 	}
-	AR(0) = register_value(UNSIGNED_VALUE(1), *place);
-	return STD_E_OK;
+	return err;
 }
 
 XTENSA_EXECUTE(WSR)
 {
-	uint32 *place = special_register(core, UNSIGNED_VALUE(1));
-
-	if (place == NULL) {
-		return STD_E_SEGV;
-	}
-	write_special_register(core, place, UNSIGNED_VALUE(1), AR(0));
-	return STD_E_OK;
+	return write_special_register(core, UNSIGNED_VALUE(1), AR(0));
 }
 
 /* The register of the old window has the old value, also when WINDOWBASE changes. */
 XTENSA_EXECUTE(XSR)
 {
-	uint32 *place = special_register(core, UNSIGNED_VALUE(1));
-	uint32 value;
+	uint32 value = AR(0);
+	uint32 old;
+	Std_ReturnType err = read_special_register(core, UNSIGNED_VALUE(1), &old);
 
-	if (place == NULL) {
-		return STD_E_SEGV;
+	if (err == STD_E_OK) {
+		AR(0) = old;
+		err = write_special_register(core, UNSIGNED_VALUE(1), value);
 	}
-	value = AR(0);
-	AR(0) = register_value(UNSIGNED_VALUE(1), *place);
-	write_special_register(core, place, UNSIGNED_VALUE(1), value);
-	return STD_E_OK;
-}
-
-/* rsil at, level */
-XTENSA_EXECUTE(RSIL)
-{
-	AR(0) = core->reg.ps;
-	core->reg.ps = (core->reg.ps & ~XTENSA_PS_INTLEVEL) | UNSIGNED_VALUE(1);
-	return STD_E_OK;
+	return err;
 }
 
 static Std_ReturnType no_user_register(TargetCoreType *core, const XtensaInstruction *instruction)

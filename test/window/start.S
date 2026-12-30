@@ -16,6 +16,7 @@
 	rfwo
 
 	.org 0x040			/* underflow */
+underflow4:
 	l32e	a3, a5, -4
 	l32e	a2, a5, -8
 	l32e	a1, a5, -12
@@ -35,6 +36,7 @@
 	rfwo
 
 	.org 0x0c0
+underflow8:
 	l32e	a1, a9, -12
 	l32e	a0, a9, -16
 	l32e	a7, a1, -12		/* for a moment: the stack pointer of the caller */
@@ -63,6 +65,7 @@
 	rfwo
 
 	.org 0x140
+underflow12:
 	l32e	a1, a13, -12
 	l32e	a0, a13, -16
 	l32e	a11, a1, -12
@@ -77,6 +80,10 @@
 	l32e	a10, a11, -24
 	l32e	a11, a11, -20
 	rfwu
+
+#ifdef INTERRUPTS
+#include "interrupts.S"
+#endif
 
 	.section .text.entry, "ax"
 	.global _start
