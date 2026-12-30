@@ -1,15 +1,23 @@
 /*
- * The target's devices. There are none yet beside the timers in the cores
- * (xtensa_exception.c) and the console of the memory map (mpu_config.c).
+ * The target's devices: the board of the Devicetree (device_tree.c). Without
+ * one there are the timers in the cores (xtensa_exception.c) and the console
+ * of the memory map (mpu_config.c), and both cores start together.
  */
 #include "cpu.h"
 #include "cpu_config_ops.h"
 #include "cpuemu_ops.h"
+#include "device_tree.h"
+#include "athrill_device_if.h"
 #include "machine/machine_state.h"
 #include "mpu.h"
 #include "std_device_ops.h"
 #include "std_errno.h"
 #include "xtensa_exec.h"
+#include <string.h>
+#include "esp32s3.h"
+#ifdef ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE
+#include "target_console_input.h"
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -53,26 +61,68 @@ int target_machine_validate_config(void *machine, void *process_state_plugin)
 /* The run of one of several machines is over: the others go on without it. */
 void target_machine_finish(void)
 {
-	if (virtual_cpu.target_state.device.print_instructions) {
+	const XtensaDeviceState *device = &virtual_cpu.target_state.device;
+
+	if (device->print_instructions) {
 		print_instructions();
+	}
+	if (device->runtime != NULL) {
+		athrill_device_finish(device->runtime);
 	}
 }
 
 void target_machine_destroy(void)
 {
+	xtensa_board_destroy();
 	xtensa_cpu_destroy();
+	esp32s3_release_memory(&virtual_cpu.target_state.device);
+}
+
+std_bool target_console_input_supported(void)
+{
+	return virtual_cpu.target_state.device.runtime != NULL;
+}
+
+/* The UART gets the characters with console_read (target_host.c), when it has room. */
+void target_console_input_arrived(void)
+{
+	XtensaDeviceState *device = &virtual_cpu.target_state.device;
+
+	device->tick_now = TRUE;
+	(void)athrill_device_console_arrived(device->runtime, 0U);
 }
 #endif
 
 void device_init(CpuType *cpu, DeviceClockType *clock)
 {
-	clock->target_device = &cpu->target_state.device;
+	XtensaDeviceState *device = &cpu->target_state.device;
+
+	clock->target_device = device;
 	clock->clock = 0U;
 	clock->intclock = 0U;
 	clock->min_intr_interval = DEVICE_CLOCK_MAX_INTERVAL;
 	clock->can_skip_clock = TRUE;
 	clock->is_halt = FALSE;
-	count_instructions(&cpu->target_state.device);
+	memset(&device->cpu_clock, 0, sizeof(device->cpu_clock));
+	device->machine = athrill_current_thread_machine();
+#ifdef ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE
+	(void)snprintf(device->machine_index, sizeof(device->machine_index), "%u", athrill_machine_index(device->machine));
+#endif
+	count_instructions(device);
+	if (!esp32s3_share_memory(device)) {
+		xtensa_device_fail(device);
+		return;
+	}
+	if (device->runtime == NULL) {
+		xtensa_board_build(device);
+	}
+	else {
+		esp32s3_reset(device);
+		device->tick_now = TRUE;
+		if (athrill_device_reset(device->runtime) != 0) {
+			xtensa_device_fail(device);
+		}
+	}
 }
 
 void device_reset(CpuType *cpu, DeviceClockType *clock)
@@ -80,18 +130,84 @@ void device_reset(CpuType *cpu, DeviceClockType *clock)
 	device_init(cpu, clock);
 }
 
+/* What the RTC controller or a watchdog asked for. The clock goes on, and so does what RAM has. */
+static void apply_reset(XtensaDeviceState *device, uint64 clock)
+{
+	std_bool system = device->reset_system;
+	uint64 cycles = xtensa_cpu_clock_cycles(&device->cpu_clock, clock);
+	uint32 i;
+
+	device->reset_system = FALSE;
+	device->reset_core0 = FALSE;
+	if (!system) {
+		esp32s3_reset_core0(device);
+		return;
+	}
+	for (i = 0U; i < virtual_cpu.core_id_num; i++) {
+		xtensa_reset(&virtual_cpu.cores[i].core, cycles);
+	}
+	esp32s3_reset(device);
+	device->tick_now = TRUE;
+	if (athrill_device_reset(device->runtime) != 0) {
+		xtensa_device_fail(device);
+	}
+}
+
+/* The cores have fewer cycles than the machine has clocks. */
+static void supply_slower_cores(DeviceClockType *clock)
+{
+	XtensaDeviceState *device = clock->target_device;
+	std_bool begins = xtensa_cpu_clock_advance(&device->cpu_clock, clock->clock);
+	uint64 cycles = device->cpu_clock.cycles;
+	uint32 i;
+
+	for (i = 0U; i < virtual_cpu.core_id_num; i++) {
+		TargetCoreType *core = &virtual_cpu.cores[i].core;
+		uint64 interval = 1U;
+
+		core->clock = cycles;
+		core->event_test = begins ? cycles : UINT64_MAX;
+		if (core->event_clock > cycles) {
+			interval = xtensa_cpu_clock_until(&device->cpu_clock, core->event_clock - cycles);
+		}
+		if (interval < clock->min_intr_interval) {
+			clock->min_intr_interval = interval;
+		}
+	}
+}
+
 void device_supply_clock(DeviceClockType *clock)
 {
 	CpuType *cpu = &virtual_cpu;
+	XtensaDeviceState *device = clock->target_device;
+	uint64 cycles;
 	uint32 i;
 
 	clock->can_skip_clock = TRUE;
 	clock->min_intr_interval = DEVICE_CLOCK_MAX_INTERVAL;
+	if (device->runtime != NULL) {
+		if (device->tick_now || (clock->clock >= device->next_tick)) {
+			xtensa_board_tick(device, clock->clock);	/* may raise interrupts: before the cores */
+			if (device->reset_system || device->reset_core0) {
+				apply_reset(device, clock->clock);
+			}
+		}
+		clock->can_skip_clock = device->can_skip;
+		if (device->next_tick != UINT64_MAX) {
+			clock->min_intr_interval = device->next_tick - clock->clock;
+		}
+		if (device->cpu_clock.period != 0U) {
+			supply_slower_cores(clock);
+			return;
+		}
+	}
+	cycles = clock->clock - device->cpu_clock.behind;
 	for (i = 0U; i < cpu->core_id_num; i++) {
 		TargetCoreType *core = &cpu->cores[i].core;
 		uint64 interval;
 
-		core->clock = clock->clock;
+		core->clock = cycles;
+		core->event_test = cycles;
 		interval = (core->event_clock > core->clock) ? (core->event_clock - core->clock) : 1U;
 		if (interval < clock->min_intr_interval) {
 			clock->min_intr_interval = interval;

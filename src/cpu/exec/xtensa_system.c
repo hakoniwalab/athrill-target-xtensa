@@ -20,7 +20,7 @@ typedef enum {
 #define UR_FCR 232
 #define UR_FSR 233
 
-#define SOFTWARE_INTERRUPTS 0x20000080U	/* the only ones that a program sets and clears */
+#define SOFTWARE_INTERRUPTS 0x20000080U	/* a program sets and clears them */
 #define CONFIGID0 0xc2f0fffeU		/* of the ESP32-S3: core-isa.h of ESP-IDF */
 #define CONFIGID1 0x23090f1fU
 
@@ -103,7 +103,7 @@ static Std_ReturnType read_function(TargetCoreType *core, uint32 number, uint32 
 {
 	switch (number) {
 	case SR_INTERRUPT:
-		*value = core->reg.interrupt;
+		*value = xtensa_interrupts(core);
 		return STD_E_OK;
 	case SR_CCOUNT:
 		*value = (uint32)core->clock + core->reg.ccount_offset;
@@ -144,7 +144,7 @@ static Std_ReturnType write_function(TargetCoreType *core, uint32 number, uint32
 		xtensa_update_interrupts(core);
 		return STD_E_OK;
 	case SR_INTCLEAR:
-		core->reg.interrupt &= ~(value & SOFTWARE_INTERRUPTS);
+		core->reg.interrupt &= ~(value & (SOFTWARE_INTERRUPTS | XTENSA_EDGE_INTERRUPTS));
 		xtensa_update_interrupts(core);
 		return STD_E_OK;
 	case SR_CCOUNT:
@@ -290,4 +290,51 @@ XTENSA_EXECUTE(WUR)
 		*place = AR(0);
 	}
 	return err;
+}
+
+/*
+ * The access rights of the regions. What each value allows is not checked:
+ * docs/undecided.md. The instructions name a region by an address in it.
+ */
+static uint32 read_rights(const uint32 *rights, uint32 address)
+{
+	uint32 region = address >> XTENSA_REGION_SHIFT;
+
+	return (region << XTENSA_REGION_SHIFT) | rights[region];
+}
+
+/* ritlb1 at, as */
+XTENSA_EXECUTE(RITLB1)
+{
+	AR(0) = read_rights(core->reg.fetch_rights, AR(1));
+	return STD_E_OK;
+}
+
+XTENSA_EXECUTE(RDTLB1)
+{
+	AR(0) = read_rights(core->reg.data_rights, AR(1));
+	return STD_E_OK;
+}
+
+/* witlb at, as: the rights are in at */
+XTENSA_EXECUTE(WITLB)
+{
+	core->reg.fetch_rights[AR(1) >> XTENSA_REGION_SHIFT] = AR(0) & 0xfU;
+	return STD_E_OK;
+}
+
+XTENSA_EXECUTE(WDTLB)
+{
+	core->reg.data_rights[AR(1) >> XTENSA_REGION_SHIFT] = AR(0) & 0xfU;
+	return STD_E_OK;
+}
+
+/*
+ * rer at, as: the debug units of the core. They are not there: no debugger is
+ * connected, nothing is traced or counted.
+ */
+XTENSA_EXECUTE(RER)
+{
+	AR(0) = 0U;
+	return STD_E_OK;
 }

@@ -1,0 +1,27 @@
+S3 core 0: core 1 runs after a reset of the chip: 0
+S3 core 0: it has used its stack: 0
+S3 core 0: core 1 runs with its clock on and no reset: 1
+S3 core 0: it has started: 1
+S3 core 0: its CCOUNT began near 0: 1
+S3 core 0: it runs while it is stalled: 0
+S3 core 0: interrupts that it has taken: 0
+S3 core 0: it runs again: 1
+S3 core 0: interrupts that it has taken: 1
+S3 core 0: it has started: 1
+S3 core 0: its CCOUNT went on in between: 1
+S3 core 0: it runs in its reset: 0
+S3 core 0: it runs after it: 1
+S3 core 0: it has started: 2
+S3 core 0: its CCOUNT began near 0: 1
+S3 core 0: it saw the interrupt from the start: 1
+S3 core 0: interrupts that it has taken: 1
+S3 core 0: alarms of the system timer: 20
+S3 core 0: alarms of its timer: 1
+S3 core 1: alarms of the system timer: 20
+S3 core 1: alarms of its timer: 1
+S3 core 0: calls of the other core: 200
+S3 core 0: interrupts of a source of both cores: 1
+S3 core 1: calls of the other core: 200
+S3 core 1: interrupts of a source of both cores: 1
+S3 core 0: times that it began to sleep: 1
+S3 end

@@ -17,9 +17,23 @@ get_filename_component(ATHRILL_SOURCE_DIR "${ATHRILL_SOURCE_DIR}" ABSOLUTE BASE_
 # Several machines in one process (athrill3 --machine), and the library for athrill3 --machine --cpu
 set(ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE ON)
 set(ATHRILL_TARGET_HAS_INITIAL_MPU_MAP ON)
+if(ATHRILL_ENABLE_MULTI_INSTANCE)
+  set(ATHRILL_TARGET_HAS_CONSOLE_INPUT ON)	# athrill3 --test types on the console
+endif()
 set(ATHRILL_ADDRESS_WIDTH 32 CACHE STRING "Athrill bus address width" FORCE)
 include("${ATHRILL_SOURCE_DIR}/cmake/AthrillCore.cmake")
 set(ATHRILL_TARGET_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src")
+
+# The models of the chip's peripherals, next to this checkout
+set(ATHRILL_DEVICE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../athrill-device" CACHE PATH "hakoniwalab/athrill-device checkout")
+get_filename_component(ATHRILL_DEVICE_DIR "${ATHRILL_DEVICE_DIR}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+if(NOT EXISTS "${ATHRILL_DEVICE_DIR}/boards/esp32s3/esp32s3.dtb")
+  message(FATAL_ERROR "An athrill-device with the ESP32-S3 is required: set ATHRILL_DEVICE_DIR (${ATHRILL_DEVICE_DIR})")
+endif()
+set(XTENSA_TESTING ${BUILD_TESTING})
+set(BUILD_TESTING OFF)	# its own tests run in its own checkout
+add_subdirectory("${ATHRILL_DEVICE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/athrill-device")
+set(BUILD_TESTING ${XTENSA_TESTING})
 
 add_library(athrill_xtensa_config INTERFACE)
 target_compile_definitions(athrill_xtensa_config INTERFACE
@@ -37,7 +51,7 @@ set(XTENSA_INCLUDES
     "${ATHRILL_SRC_DIR}/debugger/executor" "${ATHRILL_SRC_DIR}/main"
     "${ATHRILL_TARGET_SOURCE_DIR}/cpu" "${ATHRILL_TARGET_SOURCE_DIR}/cpu/config"
     "${ATHRILL_TARGET_SOURCE_DIR}/cpu/decoder" "${ATHRILL_TARGET_SOURCE_DIR}/cpu/exec"
-    "${ATHRILL_TARGET_SOURCE_DIR}/device"
+    "${ATHRILL_TARGET_SOURCE_DIR}/device" "${ATHRILL_DEVICE_DIR}/include"
     "${ATHRILL_TARGET_SOURCE_DIR}/debugger/interaction/inc")
 function(xtensa_target name)
   athrill_apply_common_settings(${name})
@@ -73,16 +87,23 @@ set(XTENSA_CPU_SOURCES
 add_library(athrill_xtensa_cpu STATIC ${XTENSA_CPU_SOURCES} "${ATHRILL_SRC_DIR}/lib/dbg_log.c")
 xtensa_target(athrill_xtensa_cpu)
 
-add_library(athrill_xtensa_device STATIC ${ATHRILL_DEVICE_COMMON_SOURCES} ${ATHRILL_DEVICE_THREAD_SOURCES}
+set(XTENSA_DEVICE_SOURCES
+  src/device/xtensa_cpu_clock.c
   src/device/device.c
+  src/device/device_tree.c
+  src/device/esp32s3.c
+  src/device/esp32s3_memory.c
+  src/device/target_host.c)
+add_library(athrill_xtensa_device STATIC ${ATHRILL_DEVICE_COMMON_SOURCES} ${ATHRILL_DEVICE_THREAD_SOURCES}
+  ${XTENSA_DEVICE_SOURCES}
   src/debugger/executor/concrete_executor/dbg_target_cpu.c
   src/debugger/executor/concrete_executor/dbg_target_serial.c)
 target_include_directories(athrill_xtensa_device PRIVATE
   "${ATHRILL_SRC_DIR}/device/peripheral/target" "${ATHRILL_SRC_DIR}/device/peripheral/serial/fifo"
   "${ATHRILL_APL_DIR}/include")
 xtensa_target(athrill_xtensa_device)
-target_link_libraries(athrill_xtensa_device PRIVATE athrill_xtensa_cpu)
-set_source_files_properties(${XTENSA_CPU_SOURCES} src/device/device.c PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra")
+target_link_libraries(athrill_xtensa_device PRIVATE athrill_xtensa_cpu athrill_device)
+set_source_files_properties(${XTENSA_CPU_SOURCES} ${XTENSA_DEVICE_SOURCES} PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra")
 
 add_library(athrill_bus STATIC ${ATHRILL_BUS_SOURCES})
 xtensa_target(athrill_bus)
@@ -111,10 +132,23 @@ endif()
 if(BUILD_TESTING)
   find_package(Python3 COMPONENTS Interpreter REQUIRED)
   add_test(NAME programs COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/test_programs.py"
-    $<TARGET_FILE:athrill3>)
+    $<TARGET_FILE:athrill3> "${ATHRILL_DEVICE_DIR}/boards/esp32s3/esp32s3.dtb")
   if(ATHRILL_ENABLE_MULTI_INSTANCE)
     set_tests_properties(programs PROPERTIES ENVIRONMENT "ATHRILL_TEST_MACHINES=1")
   endif()
+
+  # With the ROM, which is not part of this repository: README.md
+  set(XTENSA_ESP32S3_ROM "" CACHE FILEPATH "esp32s3_rev0_rom.elf, for the test boot")
+  set(XTENSA_ATOMVM_FLASH "" CACHE FILEPATH "AtomVM with hello_world.avm, for the test boot")
+  if(XTENSA_ESP32S3_ROM)
+    add_test(NAME boot COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/test_boot.py"
+      $<TARGET_FILE:athrill3> "${ATHRILL_DEVICE_DIR}/boards/esp32s3/esp32s3.dtb" "${XTENSA_ESP32S3_ROM}"
+      ${XTENSA_ATOMVM_FLASH})
+  endif()
+
+  add_executable(cpu_clock_test test/cpu_clock_test.c src/device/xtensa_cpu_clock.c)
+  target_include_directories(cpu_clock_test PRIVATE src/device "${ATHRILL_SRC_DIR}/inc")
+  add_test(NAME cpu-clock COMMAND cpu_clock_test)
 
   add_executable(decoder_dump test/decoder_dump.c src/cpu/decoder/xtensa_decode.c
     src/cpu/decoder/xtensa_instructions.c)

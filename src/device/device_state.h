@@ -6,12 +6,54 @@
 #define ATHRILL_XTENSA_DEVICE_STATE_H
 
 #include "std_types.h"
+#include "athrill_esp32s3_core1.h"
+#include "athrill_esp32s3_intmtx.h"
 #include "athrill_machine_thread.h"
+#include "xtensa_cpu_clock.h"
+#include "esp32s3_memory.h"
 #include <stdio.h>
+
+#define MAX_REGISTER_WINDOWS 64U
+#define MAX_HOST_VALUES 32U
+#define MAX_PLUGINS 32U
+#define MAX_PLUGIN_MAPPING 1024U
+
+/* Registers of a model, at an address of the memory map */
+typedef struct {
+	const struct AthrillDeviceMmioOps *ops;
+	void *instance;
+	uint32 region;
+	std_bool active;
+} RegisterWindow;
+
+typedef struct {
+	char key[64];
+	char value[32];
+} NumericHostValue;
 
 typedef struct TargetDeviceState {
 	std_bool failed;		/* the devices could not be made: the core asks for it */
 	std_bool print_instructions;
+	void *machine;
+	char machine_index[12];
+	/* The board of the Devicetree; NULL: there is none */
+	struct AthrillDeviceRuntime *runtime;
+	std_bool destroy_registered;
+	std_bool has_plugins;
+	std_bool tick_now;		/* something has changed: the devices need a tick at the next clock */
+	std_bool can_skip;		/* what they said last */
+	uint64 next_tick;		/* the clock of their next event */
+	std_bool reset_system;		/* a device asked for it: at the next clock */
+	std_bool reset_core0;
+	XtensaCpuClock cpu_clock;
+	RegisterWindow windows[MAX_REGISTER_WINDOWS];
+	NumericHostValue numeric_values[MAX_HOST_VALUES];
+	uint32 numeric_value_count;
+	char plugin_mappings[MAX_PLUGINS][MAX_PLUGIN_MAPPING];
+	SharedMemory shared[ESP32S3_SHARED_MEMORIES];
+	/* The parts of the chip that are close to the cores */
+	AthrillEsp32s3Intmtx intmtx;
+	AthrillEsp32s3Core1 core1;
 } XtensaDeviceState;
 
 typedef struct {

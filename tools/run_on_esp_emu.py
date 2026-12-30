@@ -8,9 +8,13 @@ takes the place of the mask ROM: that needs names of functions that the real
 ROM has, which are added to a copy of the file; the program must end below
 0x40057000. The results are the words that test/instructions/print.S would
 print, read from memory at the label "finished".
+
+With --console: the lines beginning with "S3 " that the program itself writes to
+UART0, up to "S3 end".
 """
 import argparse
 import pathlib
+import re
 import socket
 import struct
 import subprocess
@@ -31,7 +35,7 @@ PREFIX = "xtensa-esp32s3-elf-"
 class EspEmu:
     """The chip stopped at its reset vector, and commands of GDB's protocol"""
 
-    def __init__(self, program, rom, folder):
+    def __init__(self, program, rom, folder, stopped=True):
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
             port = probe.getsockname()[1]
@@ -41,10 +45,12 @@ class EspEmu:
         self.log = folder / "esp-emu.txt"
         self.process = subprocess.Popen(
             [program, "--config", "settings.json", "--chip", "esp32s3", "--firmware",
-             "flash.bin", "--rom", str(rom), "--gdb", str(port), "--gdb-halt",
-             "--timeout", "60"], cwd=folder, stdin=subprocess.DEVNULL,
+             "flash.bin", "--rom", str(rom), "--timeout", "60",
+             *(["--gdb", str(port), "--gdb-halt"] if stopped else [])], cwd=folder, stdin=subprocess.DEVNULL,
             stdout=self.log.open("wb"), stderr=subprocess.STDOUT)
         self.buffer = b""
+        if not stopped:
+            return
         for _ in range(100):
             try:
                 self.socket = socket.create_connection(("127.0.0.1", port), timeout=30)
@@ -98,6 +104,18 @@ class EspEmu:
         if pc != address:
             raise SystemExit(f"esp-emu stopped at 0x{pc:08x}")
 
+    def console(self):
+        """What the program has printed when "S3 end" is there"""
+        for _ in range(300):
+            text = self.log.read_text(errors="replace")
+            lines = re.findall(r"^S3 .*$", text, re.MULTILINE)
+            if "S3 end" in lines or self.process.poll() is not None:
+                break
+            time.sleep(0.1)
+        if "S3 end" not in lines:
+            raise SystemExit(text)
+        return lines
+
     def close(self):
         self.process.terminate()
         self.process.wait()
@@ -121,6 +139,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--esp-emu", required=True)
     parser.add_argument("--toolchain", required=True)
+    parser.add_argument("--console", action="store_true")
     parser.add_argument("program")
     options = parser.parse_args()
     emulator = str(pathlib.Path(options.esp_emu).resolve())
@@ -128,8 +147,11 @@ def main():
     with tempfile.TemporaryDirectory() as folder:
         rom = pathlib.Path(folder) / "rom.elf"
         as_rom(options.toolchain, options.program, rom)
-        emu = EspEmu(emulator, rom, folder)
+        emu = EspEmu(emulator, rom, folder, not options.console)
         try:
+            if options.console:
+                print("\n".join(emu.console()))
+                return
             emu.run_to(names["finished"])
             count = emu.words(names["words"], 1)[0]
             for block in range(emu.words(names["blocks"], 1)[0]):

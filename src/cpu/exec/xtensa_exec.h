@@ -36,6 +36,12 @@ Std_ReturnType xtensa_address_exception(TargetCoreType *core, uint32 cause, uint
 
 /* core->clock has reached core->event_clock: timers, and an interrupt before the next instruction */
 void xtensa_run_event(TargetCoreType *core);
+#define XTENSA_EDGE_INTERRUPTS 0x50400400U	/* a rise of the line stays until INTCLEAR */
+
+/* INTERRUPT as a program reads it */
+uint32 xtensa_interrupts(const TargetCoreType *core);
+/* The levels of the 32 interrupt lines. Those of interrupts that the core makes itself do nothing. */
+void xtensa_set_lines(TargetCoreType *core, uint32 lines);
 /* After a change of PS, INTERRUPT or INTENABLE */
 void xtensa_update_interrupts(TargetCoreType *core);
 /* After a change of CCOUNT or CCOMPARE */
@@ -58,6 +64,11 @@ Std_ReturnType xtensa_store(TargetCoreType *core, uint32 address, uint32 size, u
 Std_ReturnType xtensa_fetch(TargetCoreType *core, XtensaDecodedInstruction *single,
 	const XtensaDecodedInstruction **instruction);
 void xtensa_forget_code(TargetCoreType *core);
+
+/* The reset of one core at a clock of the machine */
+void xtensa_reset(TargetCoreType *core, uint64 clock);
+/* The core stands still, or goes on where it was. */
+void xtensa_stop(TargetCoreType *core, std_bool stop);
 
 /* The machine is gone. */
 void xtensa_cpu_destroy(void);

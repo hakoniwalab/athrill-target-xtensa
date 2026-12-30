@@ -36,6 +36,10 @@ typedef struct { uint32 code; } OpDecodedCodeType;
 #define XTENSA_FR_NUM 16U
 #define XTENSA_FCR_ROUNDING 0x3U	/* to nearest, to 0, up, down */
 
+#define XTENSA_REGION_NUM 8U		/* of 512 MiB, each with its access rights */
+#define XTENSA_REGION_SHIFT 29U
+#define XTENSA_REGION_AFTER_RESET 2U	/* everything is allowed */
+
 #define XTENSA_PAGE_SIZE 4096U
 #define XTENSA_PAGE_MASK (XTENSA_PAGE_SIZE - 1U)
 #define XTENSA_DECODE_DIRECTORY_SIZE 1024U
@@ -93,9 +97,9 @@ typedef struct {
 	uint32 vecbase;
 	uint32 exccause;
 	uint32 excvaddr;
-	uint32 interrupt;	/* a bit for each of the 32 interrupts */
+	uint32 interrupt;	/* a bit for each of the 32 interrupts, without those that follow their line */
 	uint32 intenable;
-	uint32 ccount_offset;	/* CCOUNT is the clock plus this */
+	uint32 ccount_offset;	/* CCOUNT is TargetCoreType.clock plus this */
 	uint32 ccompare[XTENSA_TIMER_NUM];
 	uint32 cpenable;
 	uint32 memctl;		/* what is written, without an effect, up to dbreaka */
@@ -104,6 +108,8 @@ typedef struct {
 	uint32 icount;
 	uint32 ibreaka[2];
 	uint32 dbreaka[2];
+	uint32 fetch_rights[XTENSA_REGION_NUM];	/* 4 bits, and data_rights: written and read, without an effect */
+	uint32 data_rights[XTENSA_REGION_NUM];
 	uint32 debugcause;
 	uint32 misc[4];
 	uint32 threadptr;
@@ -117,11 +123,15 @@ typedef struct TargetCoreTypeTag {
 	CpuRegisterType reg;
 	uint32 next_pc;		/* where execution goes on after this instruction */
 	uint64 instructions;	/* since reset */
-	std_bool is_halt;	/* until an interrupt */
+	std_bool is_halt;	/* until an interrupt; also while the core is stopped */
+	std_bool is_stopped;	/* from outside the core */
+	std_bool was_halt;	/* before it was stopped */
 	const char *fault;	/* why the simulator stopped the core; NULL: running */
 	uint32 fault_address;
 	/* The rest follows from the state above and from memory: a snapshot leaves it out. */
-	uint64 clock;		/* the machine's clock */
+	uint32 lines;		/* the levels of the interrupt lines, from the interrupt matrix */
+	uint64 clock;		/* in cycles of the CPU: src/device/xtensa_cpu_clock.h */
+	uint64 event_test;	/* clock, or UINT64_MAX: no cycle begins now, and the core waits */
 	uint64 timer_clock[XTENSA_TIMER_NUM];	/* when CCOUNT is CCOMPARE the next time */
 	uint64 event_clock;	/* no timer and no interrupt has to be looked at before */
 	uint32 window_free;	/* steps of the window without registers of a caller: 0 to 3 */

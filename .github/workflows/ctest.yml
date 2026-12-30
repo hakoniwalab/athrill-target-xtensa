@@ -14,8 +14,8 @@ permissions:
 
 env:
   ATHRILL_COMMIT: b1678343f4df50413e1b7fc47d341d3b483231a5
-  # for cmake/zig-windows.cmake
-  ATHRILL_DEVICE_COMMIT: 41e5b0a9829595eaa2d0cd67c3c8f3ea77118ffb
+  ATHRILL_DEVICE_COMMIT: fe37873ea48c1f4f074038ffee0ee434b27b9731
+  LIBYAML_COMMIT: 1ebd83d894d4fc476a23977e85a2164c28aadf6b
 
 jobs:
   ctest:
@@ -41,25 +41,27 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: athrill-target-xtensa
-      - name: Athrill
+      - name: Athrill, athrill-device and libyaml
         run: |
-          git init -q athrill
-          git -C athrill fetch -q --depth 1 https://github.com/toppers/athrill.git "$ATHRILL_COMMIT"
-          git -C athrill checkout -q --detach FETCH_HEAD
+          get() {
+            git init -q "$1"
+            git -C "$1" fetch -q --depth 1 "https://github.com/$2/$1.git" "$3"
+            git -C "$1" checkout -q --detach FETCH_HEAD
+          }
+          get athrill toppers "$ATHRILL_COMMIT"
+          get athrill-device hakoniwalab "$ATHRILL_DEVICE_COMMIT"
+          get libyaml yaml "$LIBYAML_COMMIT"
       # On Windows the compiler is Zig, with the toolchain file of athrill-device.
       - name: Zig and Ninja
         if: runner.os == 'Windows'
         run: |
           python -m pip install --disable-pip-version-check ziglang==0.17.1 ninja
-          git init -q athrill-device
-          git -C athrill-device fetch -q --depth 1 https://github.com/hakoniwalab/athrill-device.git "$ATHRILL_DEVICE_COMMIT"
-          git -C athrill-device checkout -q --detach FETCH_HEAD
           zig=$(python -c "import os, ziglang; print(os.path.join(os.path.dirname(ziglang.__file__), 'zig.exe').replace(os.sep, '/'))")
           root=$(cygpath -m "$PWD")
           echo "HOST_OPTIONS=-G Ninja -DATHRILL_ENABLE_LTO=OFF -DCMAKE_TOOLCHAIN_FILE=$root/athrill-device/cmake/zig-windows.cmake -DZIG_EXECUTABLE=$zig" >> "$GITHUB_ENV"
       - name: Build
         run: |
-          cmake -S athrill-target-xtensa -B build ${{ matrix.options }} $HOST_OPTIONS
+          cmake -S athrill-target-xtensa -B build -DATHRILL_DEVICE_YAML_SOURCE_DIR="$PWD/libyaml" ${{ matrix.options }} $HOST_OPTIONS
           cmake --build build --parallel 4
       - name: Test
         run: ctest --test-dir build --output-on-failure

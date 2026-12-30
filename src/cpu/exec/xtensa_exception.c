@@ -30,6 +30,9 @@ static const uint32 level_interrupts[XTENSA_LEVEL_NUM] = {
 	[7] = 0x00004000U,
 };
 
+#define LEVEL_TRIGGERED 0x8fbe333fU	/* they are there as long as their line is high */
+#define NMI (1U << 14)			/* follows its line too; INTENABLE does not keep it away */
+
 static const uint32 timer_interrupts[XTENSA_TIMER_NUM] = { 1U << 6, 1U << 15, 1U << 16 };
 
 static uint32 current_level(const TargetCoreType *core)
@@ -39,10 +42,15 @@ static uint32 current_level(const TargetCoreType *core)
 	return (((core->reg.ps & XTENSA_PS_EXCM) != 0U) && (level < EXCEPTION_MODE_LEVEL)) ? EXCEPTION_MODE_LEVEL : level;
 }
 
+uint32 xtensa_interrupts(const TargetCoreType *core)
+{
+	return core->reg.interrupt | (core->lines & (LEVEL_TRIGGERED | NMI));
+}
+
 /* The highest level with an interrupt that may come now; 0: none */
 static uint32 next_level(const TargetCoreType *core)
 {
-	uint32 active = core->reg.interrupt & core->reg.intenable;
+	uint32 active = xtensa_interrupts(core) & (core->reg.intenable | NMI);
 	uint32 current = current_level(core);
 	uint32 level;
 
@@ -61,6 +69,10 @@ void xtensa_update_interrupts(TargetCoreType *core)
 {
 	uint32 i;
 
+	if (core->is_stopped) {
+		core->event_clock = UINT64_MAX;
+		return;
+	}
 	if (next_level(core) != 0U) {
 		core->event_clock = 0U;
 		return;
@@ -71,6 +83,34 @@ void xtensa_update_interrupts(TargetCoreType *core)
 			core->event_clock = core->timer_clock[i];
 		}
 	}
+}
+
+void xtensa_stop(TargetCoreType *core, std_bool stop)
+{
+	if (stop == core->is_stopped) {
+		return;
+	}
+	core->is_stopped = stop;
+	if (stop) {
+		core->was_halt = core->is_halt;
+		core->is_halt = TRUE;
+	}
+	else {
+		core->is_halt = core->was_halt;
+	}
+	xtensa_update_interrupts(core);
+}
+
+void xtensa_set_lines(TargetCoreType *core, uint32 lines)
+{
+	uint32 rising = lines & ~core->lines;
+
+	if (lines == core->lines) {
+		return;
+	}
+	core->lines = lines;
+	core->reg.interrupt |= rising & XTENSA_EDGE_INTERRUPTS;
+	xtensa_update_interrupts(core);
 }
 
 void xtensa_update_timers(TargetCoreType *core)

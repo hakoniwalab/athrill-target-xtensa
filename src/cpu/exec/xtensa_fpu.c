@@ -172,7 +172,7 @@ FPU_TO_INTEGER(CEIL_S, FLOAT_UP, -0x80000000LL, 0x7fffffffLL)
 FPU_TO_INTEGER(UTRUNC_S, FLOAT_TO_ZERO, 0, 0xffffffffLL)
 
 /* ft, as, offset (an immediate, or a register). moved: as becomes the sum, after its old value was the address. */
-static Std_ReturnType access(TargetCoreType *core, const XtensaInstruction *instruction, uint32 offset,
+static Std_ReturnType access_memory(TargetCoreType *core, const XtensaInstruction *instruction, uint32 offset,
 	std_bool moved, std_bool store)
 {
 	uint32 address = AR(1) + (moved ? 0U : offset);
@@ -192,7 +192,7 @@ static Std_ReturnType access(TargetCoreType *core, const XtensaInstruction *inst
 #define FPU_ACCESS(id, offset, moved, store) \
 FPU_EXECUTE(id) \
 { \
-	return access(core, instruction, (offset), (moved), (store)); \
+	return access_memory(core, instruction, (offset), (moved), (store)); \
 }
 
 FPU_ACCESS(LSI, UNSIGNED_VALUE(2), FALSE, FALSE)

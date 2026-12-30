@@ -1,8 +1,8 @@
 /*
  * The memory map's fixed part. ROM and RAM come from memory.txt.
  *
- * Until the board's Devicetree has the UART, the only device is a console at
- * the address of the ESP32-S3's UART0: a byte written to its FIFO is printed,
+ * Without a Devicetree the only device is a console at the address of the
+ * ESP32-S3's UART0: a byte written to its FIFO is printed,
  * and every register reads as zero, so that the FIFO is always empty.
  */
 #include "mpu.h"
@@ -85,7 +85,7 @@ ATHRILL_MPU_MAP_DEFINITION = {
 	.dynamic_map_num = 0,
 	.dynamic_map = NULL,
 	.map = {
-		{
+		[MPU_ADDRESS_REGION_INX_SERIAL] = {
 			.type = DEVICE,
 			.is_malloc = FALSE,
 			.permission = MPU_ADDRESS_REGION_PERM_ALL,

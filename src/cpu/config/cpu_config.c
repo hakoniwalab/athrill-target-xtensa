@@ -64,15 +64,29 @@ void cpu_init(void)
 
 void cpu_reset(CoreIdType id)
 {
-	TargetCoreType *core = &virtual_cpu.cores[id].core;
+	virtual_cpu.cores[id].core.core_id = id;
+	xtensa_reset(&virtual_cpu.cores[id].core, 0U);
+}
+
+void xtensa_reset(TargetCoreType *core, uint64 clock)
+{
+	CoreIdType id = core->core_id;
+	uint32 i;
 
 	xtensa_forget_code(core);
 	memset(core, 0, sizeof(*core));
 	core->core_id = id;
+	core->clock = clock;
+	core->event_test = clock;
+	core->reg.ccount_offset = 0U - (uint32)clock;
 	core->reg.pc = XTENSA_RESET_VECTOR;
 	core->reg.window_start = 1U;
 	core->reg.ps = XTENSA_PS_INTLEVEL | XTENSA_PS_EXCM;
 	core->reg.vecbase = XTENSA_RESET_VECBASE;
+	for (i = 0U; i < XTENSA_REGION_NUM; i++) {
+		core->reg.fetch_rights[i] = XTENSA_REGION_AFTER_RESET;
+		core->reg.data_rights[i] = XTENSA_REGION_AFTER_RESET;
+	}
 	xtensa_update_window(core);
 	xtensa_update_timers(core);
 }
@@ -88,7 +102,7 @@ static void report_stop(const TargetCoreType *core, const XtensaDecodedInstructi
 
 #define NO_JUMP 0xffffffffU	/* no program has an instruction there */
 
-/* One instruction, one clock */
+/* One instruction, one cycle */
 static Std_ReturnType execute_one(CpuCoreType *cpu_core)
 {
 	TargetCoreType *core = &cpu_core->core;
@@ -138,7 +152,11 @@ Std_ReturnType cpu_supply_clock_for(CpuType *cpu, CoreIdType id)
 	uint32 pc;
 	Std_ReturnType err;
 
-	if (core->clock >= core->event_clock) {
+	if (core->event_test >= core->event_clock) {
+		if (core->event_test == UINT64_MAX) {
+			cpu_core->elaps++;
+			return STD_E_OK;
+		}
 		xtensa_run_event(core);
 	}
 	pc = core->reg.pc;

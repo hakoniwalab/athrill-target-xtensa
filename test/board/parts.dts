@@ -1,0 +1,11 @@
+/* SPDX-License-Identifier: MIT
+ * The ESP32-S3 of athrill-device with a memory of 8 KiB on I2C0. See test/build.sh.
+ */
+#include "esp32s3.dts"
+
+&i2c0 {
+	eeprom@50 {
+		compatible = "microchip,24lc64";
+		reg = <0x50>;
+	};
+};

@@ -84,6 +84,9 @@ underflow12:
 #ifdef INTERRUPTS
 #include "interrupts.S"
 #endif
+#ifdef HANDLERS		/* of another test */
+#include HANDLERS
+#endif
 
 	.section .text.entry, "ax"
 	.global _start
@@ -104,6 +107,21 @@ start:
 	movi	a2, stack_end		/* the handlers look for the frame of the caller here */
 	addi	a3, a1, -16
 	s32i	a2, a3, 4
+#ifdef CORE1_STACK_END
+	rsr.prid	a3
+	bbci.l	a3, 1, .Lcore0		/* 0xcdcd and 0xabab differ in bit 1 */
+	movi	a2, CORE1_STACK_END
+	addi	a1, a2, -128
+	addi	a3, a1, -16
+	s32i	a2, a3, 4
+	movi	a2, 0x4000f
+	wsr.ps	a2
+	rsync
+	movi	a4, 0x600c0004		/* SYSTEM_CORE_1_CONTROL_1: where core 0 has written what to call */
+	l32i	a4, a4, 0
+	callx8	a4
+.Lcore0:
+#endif
 	movi	a2, 0x4000f		/* window exceptions, no interrupts */
 	wsr.ps	a2
 	rsync
