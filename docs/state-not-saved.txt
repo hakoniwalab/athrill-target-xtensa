@@ -1,0 +1,30 @@
+# File, member, reason: what a snapshot leaves out. CTest state-fields compares this with the source.
+xtensa_state.c TargetCoreType.reg its members are visited one by one
+xtensa_state.c TargetCoreType.core_id set at startup
+xtensa_state.c TargetCoreType.next_pc set by each instruction before it is used
+xtensa_state.c TargetCoreType.fault a stopped core refuses a save
+xtensa_state.c TargetCoreType.fault_address a stopped core refuses a save
+xtensa_state.c TargetCoreType.lines from the interrupt matrix
+xtensa_state.c TargetCoreType.event_test set by the devices before each clock
+xtensa_state.c TargetCoreType.event_clock from the interrupts and the timers
+xtensa_state.c TargetCoreType.window_free from WINDOWBASE, WINDOWSTART and PS
+xtensa_state.c TargetCoreType.memory_window host pointer, found again
+xtensa_state.c TargetCoreType.code_page host pointer, found again
+xtensa_state.c TargetCoreType.decode_pages decoded again from memory
+device.c XtensaDeviceState.failed a failed device refuses a save
+device.c XtensaDeviceState.print_instructions setting
+device.c XtensaDeviceState.machine host binding
+device.c XtensaDeviceState.machine_index given by the host
+device.c XtensaDeviceState.runtime the board: target_device_state
+device.c XtensaDeviceState.destroy_registered host exit handler
+device.c XtensaDeviceState.has_plugins setting
+device.c XtensaDeviceState.stalled told again by the RTC controller's model
+device.c XtensaDeviceState.cpu_clock its members are visited one by one
+device.c XtensaDeviceState.windows made at startup
+device.c XtensaDeviceState.numeric_values settings
+device.c XtensaDeviceState.numeric_value_count settings
+device.c XtensaDeviceState.plugin_mappings settings
+device.c XtensaDeviceState.shared made at startup
+device.c XtensaDeviceState.intmtx a part of its own
+device.c XtensaDeviceState.core1 a part of its own
+esp32s3_intmtx.c AthrillEsp32s3Intmtx.lines from map and src

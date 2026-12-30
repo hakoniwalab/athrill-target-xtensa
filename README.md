@@ -6,7 +6,7 @@ The Xtensa target of [Athrill](https://github.com/toppers/athrill). Its first ch
 
 | | |
 |---|---|
-| Works | the integer instructions with the register window, loops, booleans and MAC16; exceptions, the interrupt levels, the timers of the core and `waiti`; the single-precision FPU; two cores; with a board of athrill-device the UARTs, the system timer, the timer groups, GPIO, I2C, SPI2, LEDC, ADC and DMA, the interrupt matrix and the start of core 1; the clock that the program selects for the CPU; the start from the mask ROM, the flash with its window at two addresses, and resets by the program and the watchdogs |
+| Works | the integer instructions with the register window, loops, booleans and MAC16; exceptions, the interrupt levels, the timers of the core and `waiti`; the single-precision FPU; two cores; with a board of athrill-device the UARTs, the system timer, the timer groups, GPIO, I2C, SPI2, SPI3, LEDC, ADC and DMA, the interrupt matrix and the start of core 1; the clock that the program selects for the CPU; [snapshots](docs/snapshot.md); the start from the mask ROM, the flash with its window at two addresses, and resets of the chip and of each core by the program and the watchdogs |
 | Decoded, but not executed | the 128-bit instructions of the ESP32-S3 (PIE). The simulator stops with the name of the instruction |
 | Not there | the other peripherals, the external RAM, the cache, the radio. Only a build for several machines takes characters typed on the console |
 | Not compared | with a real chip. The instructions were compared with Espressif's esp-emu, see [below](#how-the-instructions-are-checked) |
@@ -57,7 +57,7 @@ build/athrill3 -c2 -m test/board/memory.txt -d device_config.txt -t 60000000 tes
 
 `DEVICE_CPU_FREQ` is the clock of the simulation, also for `-t`. The CPU starts at 20 MHz, as the chip does, and has at most `DEVICE_CPU_FREQ`; the program selects its clock. Core 1 waits until core 0 starts it. What there is: [boards/esp32s3](https://github.com/hakoniwalab/athrill-device/tree/main/boards/esp32s3). Without a Devicetree both cores start together, and the only device is a console at the address of UART0.
 
-`test/board/board.c` is an example: each core has alarms of the system timer and of a timer group, the cores interrupt each other, and both print with interrupts of the UART. `test/board/parts.c` switches a pin, counts the periods of a PWM on another one, and writes and reads a memory on I2C, which `test/board/parts.dts` adds to the board. `test/board/clock.c` measures the clocks of the CPU.
+`test/board/board.c` is an example: each core has alarms of the system timer and of a timer group, the cores interrupt each other, and both print with interrupts of the UART. `test/board/parts.c` switches a pin, counts the periods of a PWM on another one, and writes and reads a memory on I2C, and converts a voltage; `test/board/parts.dts` adds the memory and the voltage to the board. `test/board/clock.c` measures the clocks of the CPU.
 
 In a build for several machines, `athrill3 --test` can type on UART0 and wait for what the program prints. `test/test_programs.py` has an example (`TYPED`).
 
@@ -109,7 +109,9 @@ hello_world
 AtomVM finished with return value: ok
 ```
 
-Warnings about calibration come from the eFuses, which are empty here. The flash image is only read: what a program writes is gone at the end.
+Warnings about calibration come from the eFuses, which are empty here. For voltages from the ADC take a [board with a calibration](https://github.com/hakoniwalab/athrill-device/tree/main/boards/esp32s3#voltages-of-the-adc). The flash image is only read: what a program writes is gone at the end.
+
+Several machines, or this one alone, can be saved in the middle of the start and go on from there: [snapshots](docs/snapshot.md).
 
 ### As a test
 

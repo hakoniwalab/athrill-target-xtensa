@@ -1,7 +1,24 @@
 /* SPDX-License-Identifier: MIT
- * The ESP32-S3 of athrill-device with a memory of 8 KiB on I2C0. See test/build.sh.
+ * The ESP32-S3 of athrill-device with a memory of 8 KiB on I2C0, calibrated A/D converters and 850 mV on GPIO 1 to 4
+ * and 11 to 14. See test/build.sh.
  */
 #include "esp32s3.dts"
+#include "esp32s3-adc-calibration.dtsi"
+
+/ {
+	voltages: light-sensors {
+		compatible = "athrill,raspimouse-light-sensors";
+		#io-channel-cells = <1>;
+		led-gpios = <&gpio 15 0>, <&gpio 16 0>, <&gpio 17 0>, <&gpio 18 0>;
+		athrill,ambient-microvolt = <850000 850000 850000 850000>;
+		athrill,reflection-microvolt = <0 0 0 0>;
+	};
+};
+
+&adc {
+	io-channels = <&voltages 0>, <&voltages 1>, <&voltages 2>, <&voltages 3>, <0>, <0>, <0>, <0>, <0>, <0>,
+		<&voltages 0>, <&voltages 1>, <&voltages 2>, <&voltages 3>;
+};
 
 &i2c0 {
 	eeprom@50 {
