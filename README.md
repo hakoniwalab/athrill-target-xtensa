@@ -30,4 +30,4 @@ ctest --test-dir build
 
 ## License
 
-[MIT](LICENSE), except the tables generated from LLVM, `src/cpu/decoder/xtensa_instructions.{h,c}`: Apache-2.0 WITH LLVM-exception for what comes from LLVM. Each of them says so at its top.
+[MIT](LICENSE), except the tables generated from LLVM, `src/cpu/decoder/xtensa_instructions.{h,c}`: the names, encodings and operands in them come from the LLVM Project, under [Apache-2.0 WITH LLVM-exception](LICENSES/LLVM.txt). Each file says so at its top.

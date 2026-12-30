@@ -8,7 +8,7 @@
  * Xtensa TableGen files of the LLVM Project,
  *   llvm-project commit 9df31eddf4215d21c0fdd90a0a6ed6ef58b59c7a,
  * under the Apache License v2.0 with LLVM Exceptions; see
- * https://llvm.org/LICENSE.txt. They were changed: put
+ * LICENSES/LLVM.txt or https://llvm.org/LICENSE.txt. They were changed: put
  * into the form of this table.
  * Instructions marked "own" in the table come from
  *   tools/xtensa_additional_instructions.td (MIT).

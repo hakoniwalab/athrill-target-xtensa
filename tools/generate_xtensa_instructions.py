@@ -37,7 +37,7 @@ NOTICE = """\
  * Xtensa TableGen files of the LLVM Project,
  *   llvm-project commit {commit},
  * under the Apache License v2.0 with LLVM Exceptions; see
- * https://llvm.org/LICENSE.txt. They were changed: put
+ * LICENSES/LLVM.txt or https://llvm.org/LICENSE.txt. They were changed: put
  * into the form of this table.
  * Instructions marked "own" in the table come from
  *   tools/{additions} (MIT).
