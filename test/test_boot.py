@@ -33,11 +33,11 @@ def main():
 
         def boot(flash, clocks):
             config = folder / "config.txt"
-            config.write_text(f"DEVICE_CONFIG_DEVICE_TREE {board}\nDEVICE_CPU_FREQ 240\n{flash}\n")
+            config.write_text(f"DEVICE_CONFIG_DEVICE_TREE {board.as_posix()}\nDEVICE_CPU_FREQ 240\n{flash}\n")
             return run(athrill, ["-c2", "-m", TEST / "board/memory.txt", "-d", config,
                                  "-t", clocks, folder / "rom.elf"], folder)
 
-        status, output = boot(f"DEVICE_CONFIG_FLASH_main {folder / 'flash.bin'}", 60000000)
+        status, output = boot(f"DEVICE_CONFIG_FLASH_main {(folder / 'flash.bin').as_posix()}", 60000000)
         if console(output) != (TEST / "boot/boot.expected").read_text():
             fail("boot", status, output[-3000:])
         print("boot: the ROM loads the program three times, as expected")
@@ -52,7 +52,7 @@ def main():
         if len(sys.argv) > 4:
             image = pathlib.Path(sys.argv[4]).resolve()
             for more in ("", "DEBUG_FUNC_ENABLE_SKIP_CLOCK 1\n"):
-                status, output = boot(f"DEVICE_CONFIG_FLASH_main {image}\n{more}", 180000000)
+                status, output = boot(f"DEVICE_CONFIG_FLASH_main {image.as_posix()}\n{more}", 180000000)
                 places = [console(output).find(line) for line in ATOMVM]
                 if -1 in places or places != sorted(places) or console(output).count(BEGIN) != 1:
                     fail("AtomVM", status, output[-6000:])

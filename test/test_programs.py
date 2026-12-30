@@ -45,7 +45,7 @@ BOARD_PROGRAMS = (("interrupts/lines", "interrupts/lines", "board"),
 
 
 # The board with a memory on I2C
-PARTS_BOARD = f"DEVICE_CONFIG_DEVICE_TREE {TEST / 'board/parts.dtb'}\nDEVICE_CPU_FREQ 240\n"
+PARTS_BOARD = f"DEVICE_CONFIG_DEVICE_TREE {(TEST / 'board/parts.dtb').as_posix()}\nDEVICE_CPU_FREQ 240\n"
 
 # What athrill3 --test types on the console, 300 characters at once, and waits for: each comes back one higher
 LINE = "HAL9" * 75
@@ -126,7 +126,7 @@ def flash(athrill, folder, board):
     image = folder / "flash.bin"
     subprocess.run([sys.executable, "-B", TEST.parent / "tools/esp32s3_image.py", program, image], check=True)
     config = folder / "config.txt"
-    config.write_text(f"{board}DEVICE_CONFIG_FLASH_main {image}\n")
+    config.write_text(f"{board}DEVICE_CONFIG_FLASH_main {image.as_posix()}\n")
     status, output = run(athrill, ["-c2", "-m", TEST / "board/memory.txt", "-d", config, "-t", 60000000, program], folder)
     if results(output) != (TEST / "boot/flash.expected").read_text().splitlines():
         fail("boot/flash", status, output[-1200:])
@@ -135,7 +135,7 @@ def flash(athrill, folder, board):
 
 def main():
     athrill = str(pathlib.Path(sys.argv[1]).resolve())
-    board = f"DEVICE_CONFIG_DEVICE_TREE {pathlib.Path(sys.argv[2]).resolve()}\nDEVICE_CPU_FREQ 240\n"
+    board = f"DEVICE_CONFIG_DEVICE_TREE {pathlib.Path(sys.argv[2]).resolve().as_posix()}\nDEVICE_CPU_FREQ 240\n"
     memory = ["-m", HELLO / "memory.txt"]
     with tempfile.TemporaryDirectory() as name:
         folder = pathlib.Path(name)

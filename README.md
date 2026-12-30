@@ -80,11 +80,25 @@ DEVICE_CONFIG_FLASH_main flash.bin
 
 ### AtomVM
 
-Take `AtomVM-esp32s3-v0.6.6.img` and `hello_world-v0.6.6.avm` from its [releases](https://github.com/atomvm/AtomVM/releases), and put the program at 0x210000:
+The ROM and AtomVM are not part of this repository. Get them from their projects:
+
+- `esp32s3_rev0_rom.elf` from Espressif's [esp-rom-elfs](https://github.com/espressif/esp-rom-elfs/releases), as above
+- `AtomVM-esp32s3-v0.6.6.img` and `hello_world-v0.6.6.avm` from [AtomVM's releases](https://github.com/atomvm/AtomVM/releases/tag/v0.6.6)
+
+The image goes into the flash as it is, and the program behind it, at 0x210000:
 
 ```sh
+tools/esp32s3_rom.py esp32s3_rev0_rom.elf rom.elf
 cp AtomVM-esp32s3-v0.6.6.img flash.bin
 dd if=hello_world-v0.6.6.avm of=flash.bin bs=65536 seek=33 conv=notrunc
+
+cat > device_config.txt <<EOF
+DEVICE_CONFIG_DEVICE_TREE <athrill-device>/boards/esp32s3/esp32s3.dtb
+DEVICE_CONFIG_FLASH_main flash.bin
+DEVICE_CPU_FREQ 240
+DEBUG_FUNC_ENABLE_SKIP_CLOCK 1
+EOF
+
 build/athrill3 -c2 -m test/board/memory.txt -d device_config.txt -t 180000000 rom.elf
 ```
 
