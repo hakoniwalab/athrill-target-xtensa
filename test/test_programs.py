@@ -39,7 +39,8 @@ TWO_CORES = ("cores/cores",)
 def run(athrill, arguments, folder):
     done = subprocess.run([athrill, *map(str, arguments)], cwd=folder,
                           capture_output=True, timeout=300)
-    return done.returncode, done.stdout.decode() + done.stderr.decode()
+    # a line of a Windows program ends with CR LF
+    return done.returncode, (done.stdout + done.stderr).replace(b"\r\n", b"\n").decode()
 
 
 def compared(athrill, folder):
