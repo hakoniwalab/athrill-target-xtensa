@@ -15,11 +15,96 @@
 #include "xtensa_exec.h"
 #include <string.h>
 #include "esp32s3.h"
+#include "xtensa_state.h"
 #ifdef ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE
 #include "target_console_input.h"
 #endif
 #include <stdio.h>
 #include <stdlib.h>
+
+#ifdef ATHRILL_TARGET_HAS_STATE
+static void cpu_clock_state(XtensaCpuClock *cpu, const AthrillStateIo *io)
+{
+	uint32 period = ATHRILL_STATE_U32(io, cpu, period, UINT32_MAX);
+	uint32 step = ATHRILL_STATE_U32(io, cpu, step, UINT32_MAX);
+	uint32 part = ATHRILL_STATE_U32(io, cpu, part, UINT32_MAX);
+
+	if ((period == 0U) ? ((step != 0U) || (part != 0U)) : ((step == 0U) || (step >= period) || (part >= period))) {
+		io->refuse(io->context, "a clock of the CPU that cannot be");
+	}
+	ATHRILL_STATE_U64(io, cpu, clock);
+	ATHRILL_STATE_U64(io, cpu, cycles);
+	ATHRILL_STATE_U64(io, cpu, behind);
+	ATHRILL_STATE_BOOL(io, cpu, warned);
+}
+
+/* What the devices asked for or said, and the next clock looks at */
+static void device_requests_state(XtensaDeviceState *device, const AthrillStateIo *io)
+{
+	uint32 i;
+
+	ATHRILL_STATE_BOOL(io, device, tick_now);
+	ATHRILL_STATE_BOOL(io, device, can_skip);
+	ATHRILL_STATE_U64(io, device, next_tick);
+	ATHRILL_STATE_BOOL(io, device, reset_system);
+	for (i = 0U; i < ATHRILL_ESP32S3_CORES; i++) {
+		ATHRILL_STATE_BOOL(io, device, reset_core[i]);
+	}
+}
+
+void target_cpu_state(const AthrillStateParts *parts)
+{
+	CpuType *cpu = &virtual_cpu;
+	XtensaDeviceState *device = &cpu->target_state.device;
+	const AthrillStateIo *io;
+	uint32 i;
+
+	if (parts->mode == ATHRILL_STATE_LOADED) {
+		cpu->current_core = &cpu->cores[0];
+		for (i = 0U; i < cpu->core_id_num; i++) {
+			xtensa_core_loaded(&cpu->cores[i].core, athrill_esp32s3_intmtx_lines(&device->intmtx, i));
+		}
+		return;
+	}
+	io = parts->begin(parts->context, "cpu", "", "xtensa-lx7", 1U);
+	if (io != NULL) {
+		if ((io->mode == ATHRILL_STATE_ASK) && device->failed) {
+			io->refuse(io->context, "a device has failed");
+		}
+		for (i = 0U; i < cpu->core_id_num; i++) {
+			xtensa_core_state(&cpu->cores[i].core, io);
+		}
+		cpu_clock_state(&device->cpu_clock, io);
+		device_requests_state(device, io);
+		if (io->mode == ATHRILL_STATE_SAVE) {	/* it depends on what the cores have decoded */
+			mpu_address_map.write_hint = 0U;
+		}
+		parts->end(parts->context);
+	}
+	io = parts->begin(parts->context, "interrupt-controller", "", "espressif,esp32s3-intmtx", 1U);
+	if (io != NULL) {
+		athrill_esp32s3_intmtx_fields(&device->intmtx, io);
+		parts->end(parts->context);
+	}
+	io = parts->begin(parts->context, "core-control", "", "espressif,esp32s3-core1", 1U);
+	if (io != NULL) {
+		athrill_esp32s3_core1_fields(&device->core1, io);
+		parts->end(parts->context);
+	}
+}
+
+void target_device_state(const AthrillStateParts *parts)
+{
+	XtensaDeviceState *device = &virtual_cpu.target_state.device;
+	XtensaCpuClock cpu_clock = device->cpu_clock;
+
+	if (device->runtime != NULL) {
+		athrill_device_state(device->runtime, parts);
+		/* The SYSTEM model tells its clock again. That would begin a new cycle. */
+		device->cpu_clock = cpu_clock;
+	}
+}
+#endif
 
 /* At the end of a run: two runs that did the same have the same numbers. */
 static void print_instructions(void)

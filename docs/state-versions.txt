@@ -1,0 +1,17 @@
+# Part/type, version, values in the order of the calls. A change needs a new version.
+cpu/xtensa-lx7 1 CpuRegisterType.ar CpuRegisterType.pc CpuRegisterType.window_base CpuRegisterType.window_start
+	CpuRegisterType.sar CpuRegisterType.lbeg CpuRegisterType.lend CpuRegisterType.lcount CpuRegisterType.ps
+	CpuRegisterType.br CpuRegisterType.scompare1 CpuRegisterType.acc_low CpuRegisterType.acc_high CpuRegisterType.mr
+	CpuRegisterType.epc CpuRegisterType.eps CpuRegisterType.excsave CpuRegisterType.depc CpuRegisterType.vecbase
+	CpuRegisterType.exccause CpuRegisterType.excvaddr CpuRegisterType.interrupt CpuRegisterType.intenable
+	CpuRegisterType.cpenable CpuRegisterType.memctl CpuRegisterType.atomctl CpuRegisterType.ddr CpuRegisterType.icount
+	CpuRegisterType.ibreaka CpuRegisterType.dbreaka CpuRegisterType.fetch_rights CpuRegisterType.data_rights
+	CpuRegisterType.debugcause CpuRegisterType.misc CpuRegisterType.threadptr CpuRegisterType.fr CpuRegisterType.fcr
+	CpuRegisterType.fsr CpuRegisterType.ccount_offset TargetCoreType.clock CpuRegisterType.ccompare
+	TargetCoreType.timer_clock TargetCoreType.instructions TargetCoreType.is_halt TargetCoreType.is_stopped
+	TargetCoreType.was_halt XtensaCpuClock.period XtensaCpuClock.step XtensaCpuClock.part XtensaCpuClock.clock
+	XtensaCpuClock.cycles XtensaCpuClock.behind XtensaCpuClock.warned XtensaDeviceState.tick_now
+	XtensaDeviceState.can_skip XtensaDeviceState.next_tick XtensaDeviceState.reset_system XtensaDeviceState.reset_core
+interrupt-controller/espressif,esp32s3-intmtx 1 AthrillEsp32s3Intmtx.src AthrillEsp32s3Intmtx.map
+	AthrillEsp32s3Intmtx.gate AthrillEsp32s3Intmtx.date
+core-control/espressif,esp32s3-core1 1 AthrillEsp32s3Core1.control AthrillEsp32s3Core1.message

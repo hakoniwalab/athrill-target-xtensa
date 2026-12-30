@@ -19,6 +19,7 @@ set(ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE ON)
 set(ATHRILL_TARGET_HAS_INITIAL_MPU_MAP ON)
 if(ATHRILL_ENABLE_MULTI_INSTANCE)
   set(ATHRILL_TARGET_HAS_CONSOLE_INPUT ON)	# athrill3 --test types on the console
+  add_compile_definitions(ATHRILL_TARGET_HAS_STATE)	# --save and --restore
 endif()
 set(ATHRILL_ADDRESS_WIDTH 32 CACHE STRING "Athrill bus address width" FORCE)
 include("${ATHRILL_SOURCE_DIR}/cmake/AthrillCore.cmake")
@@ -83,7 +84,8 @@ set(XTENSA_CPU_SOURCES
   src/cpu/exec/xtensa_mac16.c
   src/cpu/exec/xtensa_memory.c
   src/cpu/exec/xtensa_system.c
-  src/cpu/exec/xtensa_window.c)
+  src/cpu/exec/xtensa_window.c
+  src/cpu/xtensa_state.c)
 add_library(athrill_xtensa_cpu STATIC ${XTENSA_CPU_SOURCES} "${ATHRILL_SRC_DIR}/lib/dbg_log.c")
 xtensa_target(athrill_xtensa_cpu)
 
@@ -144,6 +146,41 @@ if(BUILD_TESTING)
     add_test(NAME boot COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/test_boot.py"
       $<TARGET_FILE:athrill3> "${ATHRILL_DEVICE_DIR}/boards/esp32s3/esp32s3.dtb" "${XTENSA_ESP32S3_ROM}"
       ${XTENSA_ATOMVM_FLASH})
+  endif()
+
+  if(ATHRILL_ENABLE_MULTI_INSTANCE)
+    set(snapshot "${CMAKE_CURRENT_SOURCE_DIR}/test/snapshot")
+    foreach(skip 0 1)
+      foreach(run cores core1 reset lines clock parts two-machines)
+        add_test(NAME snapshot-${run}-skip-${skip} COMMAND "${Python3_EXECUTABLE}" -B "${snapshot}/run.py"
+          $<TARGET_FILE:athrill3> ${run} ${skip})
+      endforeach()
+      if(XTENSA_ESP32S3_ROM AND XTENSA_ATOMVM_FLASH)
+        add_test(NAME snapshot-atomvm-skip-${skip} COMMAND "${Python3_EXECUTABLE}" -B "${snapshot}/atomvm.py"
+          $<TARGET_FILE:athrill3> "${ATHRILL_DEVICE_DIR}/boards/esp32s3/esp32s3.dtb" "${XTENSA_ESP32S3_ROM}"
+          "${XTENSA_ATOMVM_FLASH}" ${skip})
+      endif()
+    endforeach()
+
+    # Every member of the state is saved, or docs/state-not-saved.txt says why not.
+    get_target_property(state_includes athrill_xtensa_device INCLUDE_DIRECTORIES)
+    get_target_property(state_defines athrill_xtensa_config INTERFACE_COMPILE_DEFINITIONS)
+    list(APPEND state_defines ATHRILL_TARGET_HAS_STATE ATHRILL_ENABLE_MULTI_INSTANCE
+      ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE ATHRILL_ADDRESS_WIDTH=32)
+    list(TRANSFORM state_includes PREPEND "-I")
+    list(TRANSFORM state_defines PREPEND "-D")
+    set(state_fields "${ATHRILL_DEVICE_DIR}/tools/state_fields.py" --spec "${CMAKE_CURRENT_SOURCE_DIR}/docs"
+      ${state_includes} ${state_defines}
+      --root xtensa_state.c xtensa_core_state TargetCoreType,CpuRegisterType
+      --root device.c target_cpu_state XtensaDeviceState,XtensaCpuClock
+      --root esp32s3_intmtx.c athrill_esp32s3_intmtx_fields AthrillEsp32s3Intmtx
+      --root esp32s3_core1.c athrill_esp32s3_core1_fields AthrillEsp32s3Core1
+      "${CMAKE_CURRENT_SOURCE_DIR}/src/cpu/xtensa_state.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/device/device.c"
+      "${ATHRILL_DEVICE_DIR}/src/esp32s3_intmtx.c" "${ATHRILL_DEVICE_DIR}/src/esp32s3_core1.c")
+    add_test(NAME state-fields COMMAND "${Python3_EXECUTABLE}" -B ${state_fields})
+    add_test(NAME state-fields-mutations COMMAND "${Python3_EXECUTABLE}" -B "${snapshot}/test_state_fields.py"
+      ${state_fields})
+    set_tests_properties(state-fields state-fields-mutations PROPERTIES SKIP_RETURN_CODE 77)
   endif()
 
   add_executable(cpu_clock_test test/cpu_clock_test.c src/device/xtensa_cpu_clock.c)

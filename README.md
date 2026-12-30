@@ -6,7 +6,7 @@ The Xtensa target of [Athrill](https://github.com/toppers/athrill). Its first ch
 
 | | |
 |---|---|
-| Works | the integer instructions with the register window, loops, booleans and MAC16; exceptions, the interrupt levels, the timers of the core and `waiti`; the single-precision FPU; two cores; with a board of athrill-device the UARTs, the system timer, the timer groups, GPIO, I2C, SPI2, SPI3, LEDC, ADC and DMA, the interrupt matrix and the start of core 1; the clock that the program selects for the CPU; the start from the mask ROM, the flash with its window at two addresses, and resets of the chip and of each core by the program and the watchdogs |
+| Works | the integer instructions with the register window, loops, booleans and MAC16; exceptions, the interrupt levels, the timers of the core and `waiti`; the single-precision FPU; two cores; with a board of athrill-device the UARTs, the system timer, the timer groups, GPIO, I2C, SPI2, SPI3, LEDC, ADC and DMA, the interrupt matrix and the start of core 1; the clock that the program selects for the CPU; [snapshots](docs/snapshot.md); the start from the mask ROM, the flash with its window at two addresses, and resets of the chip and of each core by the program and the watchdogs |
 | Decoded, but not executed | the 128-bit instructions of the ESP32-S3 (PIE). The simulator stops with the name of the instruction |
 | Not there | the other peripherals, the external RAM, the cache, the radio. Only a build for several machines takes characters typed on the console |
 | Not compared | with a real chip. The instructions were compared with Espressif's esp-emu, see [below](#how-the-instructions-are-checked) |
@@ -110,6 +110,8 @@ AtomVM finished with return value: ok
 ```
 
 Warnings about calibration come from the eFuses, which are empty here. For voltages from the ADC take a [board with a calibration](https://github.com/hakoniwalab/athrill-device/tree/main/boards/esp32s3#voltages-of-the-adc). The flash image is only read: what a program writes is gone at the end.
+
+Several machines, or this one alone, can be saved in the middle of the start and go on from there: [snapshots](docs/snapshot.md).
 
 ### As a test
 
