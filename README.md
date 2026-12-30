@@ -2,7 +2,7 @@
 
 The Xtensa target of [Athrill](https://github.com/toppers/athrill). Its first chip is to be the ESP32-S3, which has two Xtensa LX7 cores.
 
-**There is no code here yet, and nothing runs.** The plan, its stages and what counts as done are in [the first issue](https://github.com/hakoniwalab/athrill-target-xtensa/issues/1).
+**It is at its very beginning.** The decoder knows all instructions of the ESP32-S3, but only 12 of them can be executed yet: enough for `test/hello` to print two lines. No program for a real board runs. The plan, its stages and what counts as done are in [the first issue](https://github.com/hakoniwalab/athrill-target-xtensa/issues/1).
 
 The goal is to start the official [AtomVM](https://github.com/atomvm/AtomVM) image for the ESP32-S3 unmodified, together with a robot in a simulation, and to save and restore both at any moment.
 
@@ -12,6 +12,22 @@ The goal is to start the official [AtomVM](https://github.com/atomvm/AtomVM) ima
 
 ESP32 and Espressif are trademarks of Espressif Systems, Xtensa is a trademark of Cadence Design Systems. This project is not connected with them.
 
+## Build and test
+
+It needs CMake, a C and C++ compiler, Python 3, and [Athrill](https://github.com/toppers/athrill) next to this checkout (or `-DATHRILL_SOURCE_DIR=<folder>`).
+
+```sh
+cmake -S . -B build
+cmake --build build
+ctest --test-dir build
+```
+
+## The decoder
+
+- `tools/generate_xtensa_instructions.py <llvm/lib/Target/Xtensa>` makes `src/cpu/decoder/xtensa_instructions.{h,c}` from the TableGen files of LLVM. Without `llvm-tblgen`: `tools/xtensa_tablegen.py` reads the forms that these files use.
+- `tools/xtensa_additional_instructions.td` has the 11 instructions that LLVM lacks.
+- `test/compare_objdump.py` compares names, lengths and operands with the `objdump` of Espressif's toolchain. Give CMake `-DXTENSA_OBJDUMP=<xtensa-esp32s3-elf-objdump>` to have it as a test. `test/decoder_vectors.txt` has examples of every instruction for machines without the toolchain.
+
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE), except the tables generated from LLVM, `src/cpu/decoder/xtensa_instructions.{h,c}`: Apache-2.0 WITH LLVM-exception for what comes from LLVM. Each of them says so at its top.
