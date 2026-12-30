@@ -37,6 +37,9 @@ target_compile_definitions(athrill_xtensa_config INTERFACE
     CPUEMU_CLOCK_BUG_FIX SEARCH_REGION_OPTIMIZE DISABLE_BUS_ACCESS_LOG
     OPTIMIZE_USE_ONLY_1CPU MINIMUM_DEVICE_CONFIG DISABLE_DEVICE_VDEV DISABLE_CAN)
 target_link_libraries(athrill_xtensa_config INTERFACE Threads::Threads m ${CMAKE_DL_LIBS})
+if(WIN32)
+  target_link_libraries(athrill_xtensa_config INTERFACE ws2_32)
+endif()
 
 set(XTENSA_INCLUDES
     "${ATHRILL_SRC_DIR}" "${ATHRILL_SRC_DIR}/lib/dwarf"

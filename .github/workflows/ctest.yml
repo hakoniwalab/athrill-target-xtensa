@@ -1,0 +1,67 @@
+# Builds Athrill with this target and runs its CTest tests. The programs of the
+# tests and what they have to print are in the repository, so neither
+# Espressif's toolchain nor esp-emu is needed.
+name: ctest
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  ATHRILL_COMMIT: b1678343f4df50413e1b7fc47d341d3b483231a5
+  ATHRILL_DEVICE_COMMIT: 5b767959397fef5e07e9714050f8dc395575cf55
+  LIBYAML_COMMIT: 1ebd83d894d4fc476a23977e85a2164c28aadf6b
+
+jobs:
+  ctest:
+    name: ${{ matrix.os }}, ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022, macos-15]
+        name: [release, machines]
+        include:
+          - name: release
+            options: -DCMAKE_BUILD_TYPE=Release
+          # several machines in one process
+          - name: machines
+            options: -DCMAKE_BUILD_TYPE=Release -DATHRILL_ENABLE_MULTI_INSTANCE=ON
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          path: athrill-target-xtensa
+      - name: Athrill, athrill-device and libyaml
+        run: |
+          get() {
+            git init -q "$1"
+            git -C "$1" fetch -q --depth 1 "https://github.com/$2/$1.git" "$3"
+            git -C "$1" checkout -q --detach FETCH_HEAD
+          }
+          get athrill toppers "$ATHRILL_COMMIT"
+          get athrill-device hakoniwalab "$ATHRILL_DEVICE_COMMIT"
+          get libyaml yaml "$LIBYAML_COMMIT"
+      # On Windows the compiler is Zig, with the toolchain file of athrill-device.
+      - name: Zig and Ninja
+        if: runner.os == 'Windows'
+        run: |
+          python -m pip install --disable-pip-version-check ziglang==0.17.1 ninja
+          zig=$(python -c "import os, ziglang; print(os.path.join(os.path.dirname(ziglang.__file__), 'zig.exe').replace(os.sep, '/'))")
+          root=$(cygpath -m "$PWD")
+          echo "HOST_OPTIONS=-G Ninja -DATHRILL_ENABLE_LTO=OFF -DCMAKE_TOOLCHAIN_FILE=$root/athrill-device/cmake/zig-windows.cmake -DZIG_EXECUTABLE=$zig" >> "$GITHUB_ENV"
+      - name: Build
+        run: |
+          cmake -S athrill-target-xtensa -B build -DATHRILL_DEVICE_YAML_SOURCE_DIR="$PWD/libyaml" ${{ matrix.options }} $HOST_OPTIONS
+          cmake --build build --parallel 4
+      - name: Test
+        run: ctest --test-dir build --output-on-failure

@@ -2,7 +2,14 @@
 
 The Xtensa target of [Athrill](https://github.com/toppers/athrill). Its first chip is to be the ESP32-S3, which has two Xtensa LX7 cores.
 
-**It is at its very beginning.** The decoder knows all instructions of the ESP32-S3, and those of the integer core can be executed: arithmetic, shifts, loads and stores, branches, loops, the register window, booleans and MAC16. Exceptions, the interrupt levels, the timers of the core, `waiti` and the single-precision FPU are there too, and two cores run together. With a board of athrill-device there are the UARTs, the system timer, the timer groups and the interrupt matrix, and core 0 starts core 1. The mask ROM, the flash and the PIE extension are not there yet, and no program for a real board runs. The plan, its stages and what counts as done are in [the first issue](https://github.com/hakoniwalab/athrill-target-xtensa/issues/1).
+**It is at its very beginning: the processor runs programs with the first peripherals, but not from the mask ROM or the flash yet.** The plan, its stages and what counts as done are in [the first issue](https://github.com/hakoniwalab/athrill-target-xtensa/issues/1).
+
+| | |
+|---|---|
+| Works | the integer instructions with the register window, loops, booleans and MAC16; exceptions, the interrupt levels, the timers of the core and `waiti`; the single-precision FPU; two cores; with a board of athrill-device the UARTs, the system timer, the timer groups, the interrupt matrix and the start of core 1 |
+| Decoded, but not executed | the 128-bit instructions of the ESP32-S3 (PIE). The simulator stops with the name of the instruction |
+| Not there | the other peripherals, the mask ROM and the flash. No program for a real board runs. Characters typed on the console do not reach the UART |
+| Not compared | with a real chip. The instructions were compared with Espressif's esp-emu, see [below](#how-the-instructions-are-checked) |
 
 The goal is to start the official [AtomVM](https://github.com/atomvm/AtomVM) image for the ESP32-S3 unmodified, together with a robot in a simulation, and to save and restore both at any moment.
 
@@ -29,6 +36,8 @@ cmake -S . -B build-machines -DATHRILL_ENABLE_MULTI_INSTANCE=ON
 cmake --build build-machines
 ctest --test-dir build-machines
 ```
+
+On Windows the compiler is [Zig](https://ziglang.org), with Ninja and the toolchain file of athrill-device: [the CI](.github/workflows/ctest.yml) has the commands.
 
 Use the `master` branch of Athrill. The tests ran with its commit `b1678343` (2026-12-30).
 

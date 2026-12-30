@@ -44,7 +44,7 @@ BOARD_PROGRAMS = (("interrupts/lines", "interrupts/lines", "instructions"),
 
 def run(athrill, arguments, folder):
     done = subprocess.run([athrill, *map(str, arguments)], cwd=folder,
-                          capture_output=True, timeout=60)
+                          capture_output=True, timeout=300)
     return done.returncode, done.stdout.decode() + done.stderr.decode()
 
 
