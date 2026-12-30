@@ -6,9 +6,9 @@ The Xtensa target of [Athrill](https://github.com/toppers/athrill). Its first ch
 
 | | |
 |---|---|
-| Works | the integer instructions with the register window, loops, booleans and MAC16; exceptions, the interrupt levels, the timers of the core and `waiti`; the single-precision FPU; two cores; with a board of athrill-device the UARTs, the system timer, the timer groups, the interrupt matrix and the start of core 1 |
+| Works | the integer instructions with the register window, loops, booleans and MAC16; exceptions, the interrupt levels, the timers of the core and `waiti`; the single-precision FPU; two cores; with a board of athrill-device the UARTs, the system timer, the timer groups, GPIO, I2C, SPI2, LEDC, ADC and DMA, the interrupt matrix and the start of core 1 |
 | Decoded, but not executed | the 128-bit instructions of the ESP32-S3 (PIE). The simulator stops with the name of the instruction |
-| Not there | the other peripherals, the mask ROM and the flash. No program for a real board runs. Characters typed on the console do not reach the UART |
+| Not there | the other peripherals, the mask ROM and the flash. No program for a real board runs. Only a build for several machines takes characters typed on the console |
 | Not compared | with a real chip. The instructions were compared with Espressif's esp-emu, see [below](#how-the-instructions-are-checked) |
 
 The goal is to start the official [AtomVM](https://github.com/atomvm/AtomVM) image for the ESP32-S3 unmodified, together with a robot in a simulation, and to save and restore both at any moment.
@@ -57,7 +57,9 @@ build/athrill3 -c2 -m test/board/memory.txt -d device_config.txt -t 60000000 tes
 
 Core 1 waits until core 0 starts it, as on the chip. What there is: [boards/esp32s3](https://github.com/hakoniwalab/athrill-device/tree/main/boards/esp32s3). Without a Devicetree both cores start together, and the only device is a console at the address of UART0.
 
-`test/board/board.c` is an example: each core has alarms of the system timer and of a timer group, the cores interrupt each other, and both print with interrupts of the UART.
+`test/board/board.c` is an example: each core has alarms of the system timer and of a timer group, the cores interrupt each other, and both print with interrupts of the UART. `test/board/parts.c` switches a pin, counts the periods of a PWM on another one, and writes and reads a memory on I2C, which `test/board/parts.dts` adds to the board.
+
+In a build for several machines, `athrill3 --test` can type on UART0 and wait for what the program prints. `test/test_programs.py` has an example (`TYPED`).
 
 ## The decoder
 
@@ -67,7 +69,7 @@ Core 1 waits until core 0 starts it, as on the chip. What there is: [boards/esp3
 
 ## How the instructions are checked
 
-The same program runs here and on Espressif's [esp-emu](https://github.com/espressif/esp-emulator), and both have to print the same: 200 random programs of 8 instructions, C programs whose calls are deeper than the registers, the same C programs while interrupts of three levels come all the time, exceptions and interrupts one by one with what the processor tells their handlers, every instruction of the FPU on special and random values, two cores that share memory while their timers interrupt them, each interrupt line and the NMI, and two cores with the UART, the timers and the interrupt matrix. Rounding in the four modes and the flags of the FPU, which esp-emu does not have, are compared with fractions worked out in Python (`test/float/rounding.py`), also for the division and the square root of GCC's library. `test/build.sh` makes the programs and the expected output; `ctest` needs neither the toolchain nor esp-emu. Where the public documents and esp-emu leave something open, [docs/undecided.md](docs/undecided.md) says what this simulator does.
+The same program runs here and on Espressif's [esp-emu](https://github.com/espressif/esp-emulator), and both have to print the same: 200 random programs of 8 instructions, C programs whose calls are deeper than the registers, the same C programs while interrupts of three levels come all the time, exceptions and interrupts one by one with what the processor tells their handlers, every instruction of the FPU on special and random values, two cores that share memory while their timers interrupt them, each interrupt line and the NMI, two cores with the UART, the timers and the interrupt matrix, and a pin with its interrupts. Rounding in the four modes and the flags of the FPU, which esp-emu does not have, are compared with fractions worked out in Python (`test/float/rounding.py`), also for the division and the square root of GCC's library. `test/build.sh` makes the programs and the expected output; `ctest` needs neither the toolchain nor esp-emu. Where the public documents and esp-emu leave something open, [docs/undecided.md](docs/undecided.md) says what this simulator does.
 
 ## License
 

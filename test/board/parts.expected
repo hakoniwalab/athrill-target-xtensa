@@ -1,0 +1,10 @@
+S3 core 0: interrupts of the pin's edges: 20
+S3 core 0: levels read as they were written: 20
+S3 core 0: 50 periods of the PWM, in units of 100 us: 16
+S3 core 0: a chip at 0x51: 0
+S3 core 0: a chip at 0x50: 1
+S3 core 0: 16 bytes for the memory: 1
+S3 core 0: it answers while it writes them: 0
+S3 core 0: milliseconds until it answers: 5
+S3 core 0: bytes that come back: 16
+S3 end

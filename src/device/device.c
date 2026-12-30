@@ -14,6 +14,9 @@
 #include "std_errno.h"
 #include "xtensa_exec.h"
 #include "esp32s3.h"
+#ifdef ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE
+#include "target_console_input.h"
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -71,6 +74,20 @@ void target_machine_destroy(void)
 {
 	xtensa_board_destroy();
 	xtensa_cpu_destroy();
+}
+
+std_bool target_console_input_supported(void)
+{
+	return virtual_cpu.target_state.device.runtime != NULL;
+}
+
+/* The UART gets the characters with console_read (target_host.c), when it has room. */
+void target_console_input_arrived(void)
+{
+	XtensaDeviceState *device = &virtual_cpu.target_state.device;
+
+	device->tick_now = TRUE;
+	(void)athrill_device_console_arrived(device->runtime, 0U);
 }
 #endif
 

@@ -12,6 +12,7 @@
 #include "mpu.h"
 #ifdef ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE
 #include "machine/machine_state.h"
+#include "target_console_input.h"
 #endif
 #include <stdlib.h>
 #include <string.h>
@@ -300,6 +301,12 @@ static void end_batch(void *context)
 }
 
 #ifdef ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE
+static std_bool console_read(void *context, uint32 channel, uint64 since, uint8 *data)
+{
+	(void)context;
+	return (channel == 0U) && cpuemu_console_input_read(since, data);
+}
+
 static std_bool restoring(void *context)
 {
 	(void)context;
@@ -331,6 +338,7 @@ const AthrillDeviceTargetOps xtensa_host_ops = {
 	.console_write = console_write,
 	.end_batch = end_batch,
 #ifdef ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE
+	.console_read = console_read,
 	.restoring = restoring,
 	.changes_directory = changes_directory,
 #endif

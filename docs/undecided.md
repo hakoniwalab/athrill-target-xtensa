@@ -55,6 +55,7 @@ No public document was found that says it.
 | Breakpoints of the processor: IBREAKENABLE, DBREAKC, ICOUNTLEVEL other than 0 | the simulator stops and says so |
 | `rfi 0`, `rfi 1` | the simulator stops and says so |
 | CCOUNT of core 1 while it is stalled | it goes on. No document was found, and esp-emu does not stall the core |
-| Characters typed on the console | they do not reach UART0 yet |
+| Characters typed on the console | they reach UART0 in a build for several machines only |
+| PWM on a pin, and chips on I2C | esp-emu has neither. `test/board/parts.expected` was checked by hand against `test/board/parts.c` |
 | Bytes, half words and unaligned words from 0x40000000 on | they work. TRM 4.3.1: the instruction bus has only aligned words, anything else is an exception; esp-emu has exception 3 |
 | `ret`, `retw` with a nonzero unused field; `rfdo`, `rfdd` | exception 0: objdump accepts the first two, LLVM does not; the others are for the chip's debug mode |

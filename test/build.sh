@@ -83,3 +83,17 @@ board="-DCORE1_STACK_END=core1_stack+8192 -O2 window/start.S board/board.c"
 link board/board '-DHANDLERS="../board/handlers.S"' $board
 expect board/board.elf board/board --console
 link board/core1 '-DHANDLERS="../board/handlers.S"' -DSTOP_CORE1 $board
+
+# GPIO, PWM and I2C. esp-emu has the first part, whose lines begin the expected output; the rest is what athrill3
+# prints, checked by hand against parts.c. parts.dtb is parts.dts, with athrill-device next to this checkout:
+#   cpp -nostdinc -undef -x assembler-with-cpp -I ../../athrill-device/boards/esp32s3 board/parts.dts > parts.pre.dts
+#   dtc -I dts -O dtb -o board/parts.dtb parts.pre.dts
+parts="-O2 window/start.S board/parts.c"
+link board/parts '-DHANDLERS="../board/handlers.S"' $parts
+link "$work/gpio" '-DHANDLERS="../board/handlers.S"' -DGPIO_ONLY $parts
+expect "$work/gpio.elf" "$work/gpio" --console
+sed '$d' "$work/gpio.expected" > "$work/first"
+head -n "$(wc -l < "$work/first")" board/parts.expected | cmp - "$work/first"
+
+# Characters typed on the console: test_programs.py types them
+link board/input '-DHANDLERS="../board/input.S"' -O2 window/start.S board/input.c

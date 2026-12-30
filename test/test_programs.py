@@ -39,7 +39,22 @@ TWO_CORES = ("cores/cores", "board/board", "board/core1")
 BOARD_PROGRAMS = (("interrupts/lines", "interrupts/lines", "instructions"),
                   ("interrupts/nmi", "interrupts/lines", "instructions"),
                   ("board/board", "board/board", "board"),
-                  ("board/core1", "board/core1", "board"))
+                  ("board/core1", "board/core1", "board"),
+                  ("board/parts", "board/parts", "board"))
+
+
+# The board with a memory on I2C
+PARTS_BOARD = f"DEVICE_CONFIG_DEVICE_TREE {TEST / 'board/parts.dtb'}\nDEVICE_CPU_FREQ 240\n"
+
+# What athrill3 --test types on the console, 300 characters at once, and waits for: each comes back one higher
+LINE = "HAL9" * 75
+ANSWER = "IBM:" * 75
+TYPED = r"""machine board -c1 -m "{memory}" -d "{config}" "{program}"
+limit 1s
+wait "S3 ready\n"
+send "{line}\n"
+wait "{answer}\nS3 end\n"
+"""
 
 
 def run(athrill, arguments, folder):
@@ -57,7 +72,7 @@ def results(text):
 def compared(athrill, folder, board):
     """Programs that print what they worked out: test/build.sh has the expected text."""
     programs = [(program, program, "instructions", "") for program in PROGRAMS]
-    programs += [(*names, board) for names in BOARD_PROGRAMS]
+    programs += [(*names, PARTS_BOARD if names[0] == "board/parts" else board) for names in BOARD_PROGRAMS]
     config = folder / "config.txt"
     for names, more in itertools.product(programs, ("", "DEBUG_FUNC_ENABLE_SKIP_CLOCK 1\n")):
         program, expected, memory, devices = names
@@ -89,6 +104,19 @@ def machines(athrill, folder, options, program, expected):
         if status != 0 or (folder / f"console{i}.txt").read_text() != expected:
             fail(f"two machines: {program}", status, output)
     print(f"two machines: {program} as expected")
+
+
+def console_input(athrill, folder, board):
+    config = folder / "config.txt"
+    config.write_text(board)
+    script = folder / "input.test"
+    script.write_text(TYPED.format(line=LINE, answer=ANSWER, config=config.as_posix(),
+                                   memory=(TEST / "board/memory.txt").as_posix(),
+                                   program=(TEST / "board/input.elf").as_posix()))
+    status, output = run(athrill, ["--test", script], folder)
+    if status != 0 or "PASS input.test" not in output:
+        fail("board/input", status, output)
+    print("board/input: the typed characters come back")
 
 
 def main():
@@ -135,6 +163,7 @@ def main():
             device.write_text(board)
             machines(athrill, folder, ["-c2", "-m", TEST / "board/memory.txt", "-d", device, "-t", 60000000],
                      "board/core1", (TEST / "board/core1.expected").read_text())
+            console_input(athrill, folder, board)
 
 
 if __name__ == "__main__":

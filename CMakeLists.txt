@@ -17,6 +17,9 @@ get_filename_component(ATHRILL_SOURCE_DIR "${ATHRILL_SOURCE_DIR}" ABSOLUTE BASE_
 # Several machines in one process (athrill3 --machine), and the library for athrill3 --machine --cpu
 set(ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE ON)
 set(ATHRILL_TARGET_HAS_INITIAL_MPU_MAP ON)
+if(ATHRILL_ENABLE_MULTI_INSTANCE)
+  set(ATHRILL_TARGET_HAS_CONSOLE_INPUT ON)	# athrill3 --test types on the console
+endif()
 set(ATHRILL_ADDRESS_WIDTH 32 CACHE STRING "Athrill bus address width" FORCE)
 include("${ATHRILL_SOURCE_DIR}/cmake/AthrillCore.cmake")
 set(ATHRILL_TARGET_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src")
