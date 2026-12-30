@@ -70,6 +70,9 @@ void cpu_reset(CoreIdType id)
 	core->core_id = id;
 	core->reg.pc = XTENSA_RESET_VECTOR;
 	core->reg.window_start = 1U;
+	core->reg.ps = XTENSA_PS_INTLEVEL | XTENSA_PS_EXCM;
+	core->reg.vecbase = XTENSA_RESET_VECBASE;
+	xtensa_update_window(core);
 }
 
 static void report_stop(const TargetCoreType *core, const XtensaDecodedInstruction *entry)
@@ -80,6 +83,8 @@ static void report_stop(const TargetCoreType *core, const XtensaDecodedInstructi
 	fprintf(xtensa_diagnostics(), "XTENSA: core %u: %s: pc=0x%08x code=0x%x (%s) value=0x%x\n", (uint32)core->core_id, core->fault,
 		core->reg.pc, entry->code, name, core->fault_address);
 }
+
+#define NO_JUMP 0xffffffffU	/* no program has an instruction there */
 
 /* One instruction, one clock */
 static Std_ReturnType execute_one(CpuCoreType *cpu_core)
@@ -92,10 +97,25 @@ static Std_ReturnType execute_one(CpuCoreType *cpu_core)
 	single.code = 0U;
 	single.instruction.id = XTENSA_INSTRUCTION_NUM;
 	err = xtensa_fetch(core, &single, &entry);
+	if ((err == STD_E_OK) && (entry->window_steps > core->window_free)) {
+		xtensa_window_overflow(core);
+		core->reg.pc = core->next_pc;
+		cpu_core->elaps++;
+		return STD_E_OK;
+	}
 	if (err == STD_E_OK) {
-		core->next_pc = core->reg.pc + entry->instruction.length;
+		uint32 following = core->reg.pc + entry->instruction.length;
+		std_bool loop_end = (following == core->reg.lend) && (core->reg.lcount != 0U)
+			&& ((core->reg.ps & XTENSA_PS_EXCM) == 0U);
+
+		/* At the end of a loop also a jump to the following instruction leaves it. */
+		core->next_pc = loop_end ? NO_JUMP : following;
 		err = (entry->execute != NULL) ? entry->execute(core, &entry->instruction)
 			: xtensa_fault(core, "this simulator does not have the instruction yet", 0U);
+		if (loop_end && (core->next_pc == NO_JUMP)) {
+			core->reg.lcount--;
+			core->next_pc = core->reg.lbeg;
+		}
 	}
 	if (err != STD_E_OK) {
 		report_stop(core, entry);

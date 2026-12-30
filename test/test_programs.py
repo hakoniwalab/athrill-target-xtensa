@@ -12,7 +12,8 @@ import subprocess
 import sys
 import tempfile
 
-HELLO = pathlib.Path(__file__).resolve().parent / "hello"
+TEST = pathlib.Path(__file__).resolve().parent
+HELLO = TEST / "hello"
 EXPECTED = (HELLO / "hello.expected").read_text()
 FIRST_INSTRUCTION = bytes.fromhex("21feff31feff420300")
 
@@ -33,6 +34,22 @@ def run(athrill, arguments, folder):
     done = subprocess.run([athrill, *map(str, arguments)], cwd=folder,
                           capture_output=True, timeout=60)
     return done.returncode, done.stdout.decode() + done.stderr.decode()
+
+
+def compared(athrill, folder):
+    """Programs that print what they worked out; esp-emu made the expected text."""
+    memory = TEST / "instructions" / "memory.txt"
+    for program in ("instructions/instructions", "window/window-O2", "window/window-O0"):
+        status, output = run(athrill, ["-c1", "-m", memory, "-t", 30000000,
+                                       TEST / f"{program}.elf"], folder)
+        lines = [line for line in output.splitlines()
+                 if re.fullmatch(r"([0-9a-f]{8} )*[0-9a-f]{8}|end", line)]
+        expected = (TEST / f"{program}.expected").read_text().splitlines()
+        if lines != expected:
+            different = [i for i, pair in enumerate(zip(lines, expected)) if pair[0] != pair[1]]
+            fail(f"{program}: {len(lines)} of {len(expected)} lines, "
+                 f"different: {different[:10]}", status, output[-600:])
+        print(f"{program}: {len(lines) - 1} lines as esp-emu")
 
 
 def fail(name, status, output):
@@ -74,6 +91,8 @@ def main():
             if len(lines) != 1 or reason not in lines[0] or instruction not in lines[0]:
                 fail(reason, status, output)
             print(lines[0])
+
+        compared(athrill, folder)
 
         if os.environ.get("ATHRILL_TEST_MACHINES"):
             arguments = []

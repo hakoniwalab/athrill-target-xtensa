@@ -2,7 +2,7 @@
 
 The Xtensa target of [Athrill](https://github.com/toppers/athrill). Its first chip is to be the ESP32-S3, which has two Xtensa LX7 cores.
 
-**It is at its very beginning.** The decoder knows all instructions of the ESP32-S3, but only 12 of them can be executed yet: enough for `test/hello` to print two lines. No program for a real board runs. The plan, its stages and what counts as done are in [the first issue](https://github.com/hakoniwalab/athrill-target-xtensa/issues/1).
+**It is at its very beginning.** The decoder knows all instructions of the ESP32-S3, and those of the integer core can be executed: arithmetic, shifts, loads and stores, branches, loops, the register window with its exceptions, booleans and MAC16. Other exceptions, interrupts, timers, floating point and the PIE extension are not there yet, and no program for a real board runs. The plan, its stages and what counts as done are in [the first issue](https://github.com/hakoniwalab/athrill-target-xtensa/issues/1).
 
 The goal is to start the official [AtomVM](https://github.com/atomvm/AtomVM) image for the ESP32-S3 unmodified, together with a robot in a simulation, and to save and restore both at any moment.
 
@@ -27,6 +27,10 @@ ctest --test-dir build
 - `tools/generate_xtensa_instructions.py <llvm/lib/Target/Xtensa>` makes `src/cpu/decoder/xtensa_instructions.{h,c}` from the TableGen files of LLVM. Without `llvm-tblgen`: `tools/xtensa_tablegen.py` reads the forms that these files use.
 - `tools/xtensa_additional_instructions.td` has the 11 instructions that LLVM lacks.
 - `test/compare_objdump.py` compares names, lengths and operands with the `objdump` of Espressif's toolchain. Give CMake `-DXTENSA_OBJDUMP=<xtensa-esp32s3-elf-objdump>` to have it as a test. `test/decoder_vectors.txt` has examples of every instruction for machines without the toolchain.
+
+## How the instructions are checked
+
+The same program runs here and on Espressif's [esp-emu](https://github.com/espressif/esp-emulator), and both have to print the same: 200 random programs of 8 instructions, and C programs whose calls are deeper than the registers. `test/build.sh` makes the programs and the expected output; `ctest` needs neither the toolchain nor esp-emu. Where the public documents and esp-emu leave something open, [docs/undecided.md](docs/undecided.md) says what this simulator does.
 
 ## License
 

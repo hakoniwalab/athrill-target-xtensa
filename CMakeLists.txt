@@ -55,8 +55,15 @@ set(XTENSA_CPU_SOURCES
   src/cpu/config/cpu_config.c
   src/cpu/decoder/xtensa_decode.c
   src/cpu/decoder/xtensa_instructions.c
+  src/cpu/exec/xtensa_boolean.c
+  src/cpu/exec/xtensa_branch.c
   src/cpu/exec/xtensa_exec.c
-  src/cpu/exec/xtensa_memory.c)
+  src/cpu/exec/xtensa_integer.c
+  src/cpu/exec/xtensa_load_store.c
+  src/cpu/exec/xtensa_mac16.c
+  src/cpu/exec/xtensa_memory.c
+  src/cpu/exec/xtensa_system.c
+  src/cpu/exec/xtensa_window.c)
 add_library(athrill_xtensa_cpu STATIC ${XTENSA_CPU_SOURCES} "${ATHRILL_SRC_DIR}/lib/dbg_log.c")
 xtensa_target(athrill_xtensa_cpu)
 

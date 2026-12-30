@@ -123,6 +123,41 @@ static XtensaDecodePage *find_page(TargetCoreType *core, uint32 address)
 	return page;
 }
 
+/* A call writes the return address into the window of the called function. */
+static uint32 window_steps(const XtensaInstruction *instruction)
+{
+	const XtensaOperandLayout *layout = &xtensa_operand_layouts[xtensa_instructions[instruction->id].first_operand];
+	uint32 steps = 0U;
+	uint32 i;
+
+	switch (instruction->id) {
+	case XTENSA_ENTRY:
+		return 0U;	/* checks by itself */
+	case XTENSA_CALL4:
+	case XTENSA_CALLX4:
+		steps = 1U;
+		break;
+	case XTENSA_CALL8:
+	case XTENSA_CALLX8:
+		steps = 2U;
+		break;
+	case XTENSA_CALL12:
+	case XTENSA_CALLX12:
+		steps = 3U;
+		break;
+	default:
+		break;
+	}
+	for (i = 0U; i < instruction->operand_count; i++) {
+		uint32 step = (uint32)instruction->operand[i] / XTENSA_WINDOW_UNIT;
+
+		if ((layout[i].kind == XTENSA_OPERAND_AR) && (step > steps)) {
+			steps = step;
+		}
+	}
+	return steps;
+}
+
 static Std_ReturnType decode(TargetCoreType *core, uint32 code, XtensaDecodedInstruction *entry)
 {
 	entry->mask = 0xffffffffU >> (32U - (8U * xtensa_instruction_length((uint8)code)));
@@ -132,6 +167,7 @@ static Std_ReturnType decode(TargetCoreType *core, uint32 code, XtensaDecodedIns
 		return xtensa_fault(core, "no instruction of this processor", entry->code);
 	}
 	entry->execute = xtensa_executors[entry->instruction.id];
+	entry->window_steps = window_steps(&entry->instruction);
 	return STD_E_OK;
 }
 
