@@ -2,7 +2,14 @@
 
 The Xtensa target of [Athrill](https://github.com/toppers/athrill). Its first chip is to be the ESP32-S3, which has two Xtensa LX7 cores.
 
-**There is no code here yet, and nothing runs.** The plan, its stages and what counts as done are in [the first issue](https://github.com/hakoniwalab/athrill-target-xtensa/issues/1).
+**It is at its very beginning: the processor runs programs, but there is no chip around it yet.** The plan, its stages and what counts as done are in [the first issue](https://github.com/hakoniwalab/athrill-target-xtensa/issues/1).
+
+| | |
+|---|---|
+| Works | the integer instructions with the register window, loops, booleans and MAC16; exceptions, the interrupt levels, the timers of the core and `waiti`; the single-precision FPU; two cores |
+| Decoded, but not executed | the 128-bit instructions of the ESP32-S3 (PIE). The simulator stops with the name of the instruction |
+| Not there | the peripherals, the interrupt matrix, the mask ROM and the flash. No program for a real board runs. The only device is a console that prints |
+| Not compared | with a real chip. The instructions were compared with Espressif's esp-emu, see [below](#how-the-instructions-are-checked) |
 
 The goal is to start the official [AtomVM](https://github.com/atomvm/AtomVM) image for the ESP32-S3 unmodified, together with a robot in a simulation, and to save and restore both at any moment.
 
@@ -12,6 +19,38 @@ The goal is to start the official [AtomVM](https://github.com/atomvm/AtomVM) ima
 
 ESP32 and Espressif are trademarks of Espressif Systems, Xtensa is a trademark of Cadence Design Systems. This project is not connected with them.
 
+## Build and test
+
+It needs CMake, a C and C++ compiler, Python 3, and [Athrill](https://github.com/toppers/athrill) next to this checkout (or `-DATHRILL_SOURCE_DIR=<folder>`).
+
+```sh
+cmake -S . -B build
+cmake --build build
+ctest --test-dir build
+```
+
+For several machines in one process (`--machine`), each with its own cores and memory, use a build folder of its own:
+
+```sh
+cmake -S . -B build-machines -DATHRILL_ENABLE_MULTI_INSTANCE=ON
+cmake --build build-machines
+ctest --test-dir build-machines
+```
+
+On Windows the compiler is [Zig](https://ziglang.org), with Ninja and the toolchain file of [athrill-device](https://github.com/hakoniwalab/athrill-device): [the CI](.github/workflows/ctest.yml) has the commands.
+
+Use the `master` branch of Athrill. The tests ran with its commit `b1678343` (2026-12-30).
+
+## The decoder
+
+- `tools/generate_xtensa_instructions.py <llvm/lib/Target/Xtensa>` makes `src/cpu/decoder/xtensa_instructions.{h,c}` from the TableGen files of LLVM. Without `llvm-tblgen`: `tools/xtensa_tablegen.py` reads the forms that these files use.
+- `tools/xtensa_additional_instructions.td` has the 11 instructions that LLVM lacks.
+- `test/compare_objdump.py` compares names, lengths and operands with the `objdump` of Espressif's toolchain. Give CMake `-DXTENSA_OBJDUMP=<xtensa-esp32s3-elf-objdump>` to have it as a test. `test/decoder_vectors.txt` has examples of every instruction for machines without the toolchain.
+
+## How the instructions are checked
+
+The same program runs here and on Espressif's [esp-emu](https://github.com/espressif/esp-emulator), and both have to print the same: 200 random programs of 8 instructions, C programs whose calls are deeper than the registers, the same C programs while interrupts of three levels come all the time, exceptions and interrupts one by one with what the processor tells their handlers, every instruction of the FPU on special and random values, and two cores that share memory while their timers interrupt them. Rounding in the four modes and the flags of the FPU, which esp-emu does not have, are compared with fractions worked out in Python (`test/float/rounding.py`), also for the division and the square root of GCC's library. `test/build.sh` makes the programs and the expected output; `ctest` needs neither the toolchain nor esp-emu. Where the public documents and esp-emu leave something open, [docs/undecided.md](docs/undecided.md) says what this simulator does.
+
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE), except the tables generated from LLVM, `src/cpu/decoder/xtensa_instructions.{h,c}`: the names, encodings and operands in them come from the LLVM Project, under [Apache-2.0 WITH LLVM-exception](LICENSES/LLVM.txt). Each file says so at its top.

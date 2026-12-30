@@ -66,3 +66,7 @@ vcpkg_installed/
 # test output & cache
 Testing/
 .cache/
+
+# Athrill and the Python tools
+__pycache__/
+log.txt
