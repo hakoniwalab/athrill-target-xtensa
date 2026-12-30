@@ -21,7 +21,7 @@ ESP32 and Espressif are trademarks of Espressif Systems, Xtensa is a trademark o
 
 ## Build and test
 
-It needs CMake, a C and C++ compiler, Python 3, and next to this checkout [Athrill](https://github.com/toppers/athrill) (or `-DATHRILL_SOURCE_DIR=<folder>`) and [athrill-device](https://github.com/hakoniwalab/athrill-device) with its `boards/esp32s3` (or `-DATHRILL_DEVICE_DIR=<folder>`).
+It needs CMake, a C and C++ compiler, Python 3, and next to this checkout [Athrill](https://github.com/toppers/athrill) (or `-DATHRILL_SOURCE_DIR=<folder>`) and [athrill-device](https://github.com/hakoniwalab/athrill-device) with its `boards/esp32s3` (or `-DATHRILL_DEVICE_DIR=<folder>`), at the commits in [versions.txt](versions.txt), which were tested together. CMake finds libyaml through `pkg-config`: install both, with `brew install pkgconf libyaml` or `apt install pkg-config libyaml-dev`.
 
 ```sh
 cmake -S . -B build
@@ -39,8 +39,6 @@ ctest --test-dir build-machines
 
 On Windows the compiler is [Zig](https://ziglang.org), with Ninja and the toolchain file of athrill-device: [the CI](.github/workflows/ctest.yml) has the commands.
 
-Use the `master` branch of Athrill. The tests ran with its commit `b1678343` (2026-12-30).
-
 ## The board
 
 `device_config.txt` names the Devicetree of the chip's peripherals, in athrill-device:
@@ -54,6 +52,8 @@ DEBUG_FUNC_ENABLE_SKIP_CLOCK 1
 ```sh
 build/athrill3 -c2 -m test/board/memory.txt -d device_config.txt -t 60000000 test/board/board.elf
 ```
+
+`-t` is a limit in clocks: the run ends there with exit status 1.
 
 `DEVICE_CPU_FREQ` is the clock of the simulation, also for `-t`. The CPU starts at 20 MHz, as the chip does, and has at most `DEVICE_CPU_FREQ`; the program selects its clock. Core 1 waits until core 0 starts it. What there is: [boards/esp32s3](https://github.com/hakoniwalab/athrill-device/tree/main/boards/esp32s3). Without a Devicetree both cores start together, and the only device is a console at the address of UART0.
 
