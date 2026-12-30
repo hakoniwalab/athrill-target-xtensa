@@ -291,3 +291,40 @@ XTENSA_EXECUTE(WUR)
 	}
 	return err;
 }
+
+/*
+ * The access rights of the regions. What each value allows is not checked:
+ * docs/undecided.md. The instructions name a region by an address in it.
+ */
+static uint32 read_rights(const uint32 *rights, uint32 address)
+{
+	uint32 region = address >> XTENSA_REGION_SHIFT;
+
+	return (region << XTENSA_REGION_SHIFT) | rights[region];
+}
+
+/* ritlb1 at, as */
+XTENSA_EXECUTE(RITLB1)
+{
+	AR(0) = read_rights(core->reg.fetch_rights, AR(1));
+	return STD_E_OK;
+}
+
+XTENSA_EXECUTE(RDTLB1)
+{
+	AR(0) = read_rights(core->reg.data_rights, AR(1));
+	return STD_E_OK;
+}
+
+/* witlb at, as: the rights are in at */
+XTENSA_EXECUTE(WITLB)
+{
+	core->reg.fetch_rights[AR(1) >> XTENSA_REGION_SHIFT] = AR(0) & 0xfU;
+	return STD_E_OK;
+}
+
+XTENSA_EXECUTE(WDTLB)
+{
+	core->reg.data_rights[AR(1) >> XTENSA_REGION_SHIFT] = AR(0) & 0xfU;
+	return STD_E_OK;
+}

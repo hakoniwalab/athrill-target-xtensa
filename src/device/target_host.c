@@ -9,6 +9,7 @@
 #include "cpu.h"
 #include "cpuemu_ops.h"
 #include "esp32s3.h"
+#include "esp32s3_memory.h"
 #include "mpu.h"
 #ifdef ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE
 #include "machine/machine_state.h"
@@ -225,6 +226,9 @@ static sint32 memory_write(void *context, uint64 address, const void *data, uint
 	uint32 i;
 
 	(void)context;
+	if ((address <= UINT32_MAX) && esp32s3_device_write((uint32)address, data, size)) {
+		return 0;
+	}
 	for (i = 0U; i < size; i++) {
 		if (bus_put_data8(0U, (AthrillAddrType)(address + i), bytes[i]) != STD_E_OK) {
 			return -1;
@@ -293,6 +297,24 @@ static sint32 console_write(void *context, uint32 channel, uint8 data)
 	return ((channel <= UINT8_MAX) && dbg_serial_putchar((uint8)channel, data)) ? 0 : -1;
 }
 
+static void request_system_reset(void *context, uint32 reason)
+{
+	XtensaDeviceState *device = context;
+
+	(void)reason;
+	device->reset_system = TRUE;
+	device->tick_now = TRUE;
+}
+
+static void request_cpu_reset(void *context, uint32 reason)
+{
+	XtensaDeviceState *device = context;
+
+	(void)reason;
+	device->reset_core0 = TRUE;
+	device->tick_now = TRUE;
+}
+
 static void end_batch(void *context)
 {
 	XtensaDeviceState *device = context;
@@ -337,6 +359,8 @@ const AthrillDeviceTargetOps xtensa_host_ops = {
 	.host_value = host_value,
 	.console_write = console_write,
 	.end_batch = end_batch,
+	.request_system_reset = request_system_reset,
+	.request_cpu_reset = request_cpu_reset,
 #ifdef ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE
 	.console_read = console_read,
 	.restoring = restoring,

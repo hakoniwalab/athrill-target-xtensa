@@ -9,6 +9,7 @@
 #include "athrill_esp32s3_core1.h"
 #include "athrill_esp32s3_intmtx.h"
 #include "athrill_machine_thread.h"
+#include "esp32s3_memory.h"
 #include <stdio.h>
 
 #define MAX_REGISTER_WINDOWS 64U
@@ -41,10 +42,13 @@ typedef struct TargetDeviceState {
 	std_bool tick_now;		/* something has changed: the devices need a tick at the next clock */
 	std_bool can_skip;		/* what they said last */
 	uint64 next_tick;		/* the clock of their next event */
+	std_bool reset_system;		/* a device asked for it: at the next clock */
+	std_bool reset_core0;
 	RegisterWindow windows[MAX_REGISTER_WINDOWS];
 	NumericHostValue numeric_values[MAX_HOST_VALUES];
 	uint32 numeric_value_count;
 	char plugin_mappings[MAX_PLUGINS][MAX_PLUGIN_MAPPING];
+	SharedMemory shared[ESP32S3_SHARED_MEMORIES];
 	/* The parts of the chip that are close to the cores */
 	AthrillEsp32s3Intmtx intmtx;
 	AthrillEsp32s3Core1 core1;

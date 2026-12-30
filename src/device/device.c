@@ -74,6 +74,7 @@ void target_machine_destroy(void)
 {
 	xtensa_board_destroy();
 	xtensa_cpu_destroy();
+	esp32s3_release_memory(&virtual_cpu.target_state.device);
 }
 
 std_bool target_console_input_supported(void)
@@ -106,6 +107,10 @@ void device_init(CpuType *cpu, DeviceClockType *clock)
 	(void)snprintf(device->machine_index, sizeof(device->machine_index), "%u", athrill_machine_index(device->machine));
 #endif
 	count_instructions(device);
+	if (!esp32s3_share_memory(device)) {
+		xtensa_device_fail(device);
+		return;
+	}
 	if (device->runtime == NULL) {
 		xtensa_board_build(device);
 	}
@@ -123,6 +128,28 @@ void device_reset(CpuType *cpu, DeviceClockType *clock)
 	device_init(cpu, clock);
 }
 
+/* What the RTC controller or a watchdog asked for. The clock goes on, and so does what RAM has. */
+static void apply_reset(XtensaDeviceState *device, uint64 clock)
+{
+	std_bool system = device->reset_system;
+	uint32 i;
+
+	device->reset_system = FALSE;
+	device->reset_core0 = FALSE;
+	if (!system) {
+		esp32s3_reset_core0(device);
+		return;
+	}
+	for (i = 0U; i < virtual_cpu.core_id_num; i++) {
+		xtensa_reset(&virtual_cpu.cores[i].core, clock);
+	}
+	esp32s3_reset(device);
+	device->tick_now = TRUE;
+	if (athrill_device_reset(device->runtime) != 0) {
+		xtensa_device_fail(device);
+	}
+}
+
 void device_supply_clock(DeviceClockType *clock)
 {
 	CpuType *cpu = &virtual_cpu;
@@ -134,6 +161,9 @@ void device_supply_clock(DeviceClockType *clock)
 	if (device->runtime != NULL) {
 		if (device->tick_now || (clock->clock >= device->next_tick)) {
 			xtensa_board_tick(device, clock->clock);	/* may raise interrupts: before the cores */
+			if (device->reset_system || device->reset_core0) {
+				apply_reset(device, clock->clock);
+			}
 		}
 		clock->can_skip_clock = device->can_skip;
 		if (device->next_tick != UINT64_MAX) {

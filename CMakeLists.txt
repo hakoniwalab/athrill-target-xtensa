@@ -91,6 +91,7 @@ set(XTENSA_DEVICE_SOURCES
   src/device/device.c
   src/device/device_tree.c
   src/device/esp32s3.c
+  src/device/esp32s3_memory.c
   src/device/target_host.c)
 add_library(athrill_xtensa_device STATIC ${ATHRILL_DEVICE_COMMON_SOURCES} ${ATHRILL_DEVICE_THREAD_SOURCES}
   ${XTENSA_DEVICE_SOURCES}
@@ -133,6 +134,13 @@ if(BUILD_TESTING)
     $<TARGET_FILE:athrill3> "${ATHRILL_DEVICE_DIR}/boards/esp32s3/esp32s3.dtb")
   if(ATHRILL_ENABLE_MULTI_INSTANCE)
     set_tests_properties(programs PROPERTIES ENVIRONMENT "ATHRILL_TEST_MACHINES=1")
+  endif()
+
+  # With the ROM, which is not part of this repository: README.md
+  set(XTENSA_ESP32S3_ROM "" CACHE FILEPATH "esp32s3_rev0_rom.elf, for the test boot")
+  if(XTENSA_ESP32S3_ROM)
+    add_test(NAME boot COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/test_boot.py"
+      $<TARGET_FILE:athrill3> "${ATHRILL_DEVICE_DIR}/boards/esp32s3/esp32s3.dtb" "${XTENSA_ESP32S3_ROM}")
   endif()
 
   add_executable(decoder_dump test/decoder_dump.c src/cpu/decoder/xtensa_decode.c

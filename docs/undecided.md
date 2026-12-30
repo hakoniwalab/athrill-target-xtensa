@@ -16,6 +16,7 @@ No public document was found that says it.
 | CCOUNT of core 1 | begins at 0 when the core starts |
 | Clocks | one for each instruction, also for one that ends in an exception; none for one that finds a window overflow, for entering an interrupt, and for the wait behind `rsync` and the like. CCOUNT has a written value at the clock of the `wsr` |
 | When an interrupt comes | before the instruction behind the one that made it possible |
+| `ritlb1`, `rdtlb1`, `witlb`, `wdtlb`: the access rights of the eight regions of 512 MiB | 4 bits for each region, for fetches and for loads and stores; 2 after a reset; `ritlb1` and `rdtlb1` also give the region's address. `core-isa.h` has this kind of region (`XCHAL_HAVE_MIMIC_CACHEATTR`) |
 | FPU: the estimates of `div0.s`, `recip0.s`, `sqrt0.s`, `rsqrt0.s` | 7 bits, by the first 7 bits of the fraction (the roots: 6). They are the reciprocal in the middle of each range, except two that are 1 higher |
 | FPU: `nexp01.s`, `mkdadj.s`, `mksadj.s`, `addexp.s`, `addexpm.s`, `divn.s`, `const.s` | what they do was worked out from what esp-emu answers. `src/cpu/exec/xtensa_fpu.c` describes it. The results of the library's division and roots do not depend on these steps being the same as on the chip: they are the right ones of IEEE 754 |
 | FPU: which NaN a result has | of two operands the second; `madd.s`, `msub.s`: the number to add first, then the second factor. Always quiet. A new one is 0x7fc00000 |
@@ -23,7 +24,7 @@ No public document was found that says it.
 
 ## Not as esp-emu does it
 
-`test/exception/differences.S` and `test/board/board.c` (with STOP_CORE1) have those marked with *.
+`test/exception/differences.S`, `test/board/board.c` (with STOP_CORE1) and `test/boot/boot.c` have those marked with *.
 
 | Topic | Here | esp-emu | Why |
 |---|---|---|---|
@@ -40,6 +41,7 @@ No public document was found that says it.
 | MEMCTL | keeps what is written | reads 0 | `specreg.h` has the register; nothing here depends on it |
 | Shifts with SAR 33 to 63 (only `wsr.sar` and `xsr.sar` can set that) | 64 bits move by SAR | another result | no document; compilers do not make it, and the random tests keep SAR at 32 or below |
 | PS after a reset | 0x1f: interrupt level 15 and EXCM | 0x0f | no document; a program sets PS before it needs it |
+| Reset of core 0 alone (RTC_CNTL_OPTIONS0 bit 5) * | core 0 starts at the reset vector, with cause 0x0c; peripherals and core 1 go on | nothing | TRM, "Reset and Clock": CPU Reset |
 | Low 10 bits of VECBASE | read as zero | kept | `core-isa.h`: the vectors take 0x400 bytes, so a base is aligned to that |
 | `s32nb` | a store like `s32i` | an illegal instruction | the assembler for the ESP32-S3 has it |
 | FPU: rounding | as FCR says, in `add.s`, `sub.s`, `mul.s`, `madd.s`, `msub.s`, `float.s`, `ufloat.s`, `divn.s` | always to nearest | newlib's `sys/fenv.h` for Xtensa has the four modes and their numbers |
@@ -52,6 +54,14 @@ No public document was found that says it.
 
 | Topic | What happens |
 |---|---|
+| What the rights of a region forbid | nothing: they are kept and read back. No document was found that says what each value allows. The mask ROM sets them and starts with it |
+| `ritlb0`, `rdtlb0`, `pitlb`, `pdtlb` | the simulator stops and says so. esp-emu does not have the first two, and its answers to the others fit no document |
+| `iitlb`, `idtlb` | nothing, as in esp-emu |
+| The caches | every access to the window of the flash sees what the address table says now. A program that forgets to invalidate the cache works here, and not on the chip |
+| A program with bytes at both addresses of the same memory | the simulator says so and does not start, when they differ and neither is zero |
+| A reset of the chip | the cores, the interrupt matrix and the peripherals start again; all RAM keeps its bytes, as TRM 7.1 says for every reset but the one of the whole chip |
+| Reset of core 1 alone, and stalling a core through the RTC controller | the registers keep what is written |
+| The clock of the CPU | `DEVICE_CPU_FREQ`, whatever the program selects. The chip starts at a slower clock, from its crystal |
 | Breakpoints of the processor: IBREAKENABLE, DBREAKC, ICOUNTLEVEL other than 0 | the simulator stops and says so |
 | `rfi 0`, `rfi 1` | the simulator stops and says so |
 | CCOUNT of core 1 while it is stalled | it goes on. No document was found, and esp-emu does not stall the core |

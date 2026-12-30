@@ -71,6 +71,7 @@ void cpu_reset(CoreIdType id)
 void xtensa_reset(TargetCoreType *core, uint64 clock)
 {
 	CoreIdType id = core->core_id;
+	uint32 i;
 
 	xtensa_forget_code(core);
 	memset(core, 0, sizeof(*core));
@@ -81,6 +82,10 @@ void xtensa_reset(TargetCoreType *core, uint64 clock)
 	core->reg.window_start = 1U;
 	core->reg.ps = XTENSA_PS_INTLEVEL | XTENSA_PS_EXCM;
 	core->reg.vecbase = XTENSA_RESET_VECBASE;
+	for (i = 0U; i < XTENSA_REGION_NUM; i++) {
+		core->reg.fetch_rights[i] = XTENSA_REGION_AFTER_RESET;
+		core->reg.data_rights[i] = XTENSA_REGION_AFTER_RESET;
+	}
 	xtensa_update_window(core);
 	xtensa_update_timers(core);
 }

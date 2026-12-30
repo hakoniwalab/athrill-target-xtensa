@@ -36,8 +36,8 @@ PROGRAMS = ("instructions/instructions", "window/window-O2", "window/window-O0",
 TWO_CORES = ("cores/cores", "board/board", "board/core1")
 
 # With the board of athrill-device: the program, its expected output, its memory
-BOARD_PROGRAMS = (("interrupts/lines", "interrupts/lines", "instructions"),
-                  ("interrupts/nmi", "interrupts/lines", "instructions"),
+BOARD_PROGRAMS = (("interrupts/lines", "interrupts/lines", "board"),
+                  ("interrupts/nmi", "interrupts/lines", "board"),
                   ("board/board", "board/board", "board"),
                   ("board/core1", "board/core1", "board"),
                   ("board/parts", "board/parts", "board"))
@@ -119,6 +119,19 @@ def console_input(athrill, folder, board):
     print("board/input: the typed characters come back")
 
 
+def flash(athrill, folder, board):
+    """A program with a part in the flash, which resets the chip and core 0"""
+    program = TEST / "boot/flash.elf"
+    image = folder / "flash.bin"
+    subprocess.run([sys.executable, "-B", TEST.parent / "tools/esp32s3_image.py", program, image], check=True)
+    config = folder / "config.txt"
+    config.write_text(f"{board}DEVICE_CONFIG_FLASH_main {image}\n")
+    status, output = run(athrill, ["-c2", "-m", TEST / "board/memory.txt", "-d", config, "-t", 60000000, program], folder)
+    if results(output) != (TEST / "boot/flash.expected").read_text().splitlines():
+        fail("boot/flash", status, output[-1200:])
+    print("boot/flash: as expected")
+
+
 def main():
     athrill = str(pathlib.Path(sys.argv[1]).resolve())
     board = f"DEVICE_CONFIG_DEVICE_TREE {pathlib.Path(sys.argv[2]).resolve()}\nDEVICE_CPU_FREQ 240\n"
@@ -157,6 +170,7 @@ def main():
             print(lines[0])
 
         compared(athrill, folder, board)
+        flash(athrill, folder, board)
 
         if os.environ.get("ATHRILL_TEST_MACHINES"):
             machines(athrill, folder, ["-c1", *memory, "-t", 100000], "hello/hello", EXPECTED)

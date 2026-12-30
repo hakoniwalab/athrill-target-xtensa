@@ -119,6 +119,14 @@ void esp32s3_reset(XtensaDeviceState *device)
 	}
 }
 
+void esp32s3_reset_core0(XtensaDeviceState *device)
+{
+	TargetCoreType *core = &virtual_cpu.cores[0].core;
+
+	xtensa_reset(core, core->clock);
+	update_lines(device);
+}
+
 void esp32s3_set_source(XtensaDeviceState *device, uint32 source, std_bool level)
 {
 	athrill_esp32s3_intmtx_set_source(&device->intmtx, source, level);

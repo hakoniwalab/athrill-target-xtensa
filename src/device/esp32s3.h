@@ -9,6 +9,8 @@
 
 /* Maps the registers. FALSE: the memory map has no room. */
 std_bool esp32s3_init(XtensaDeviceState *device);
+/* Core 0 starts again at the reset vector; the devices and core 1 go on. */
+void esp32s3_reset_core0(XtensaDeviceState *device);
 /* Core 1 waits until core 0 starts it. */
 void esp32s3_reset(XtensaDeviceState *device);
 /* The level of an interrupt source, 0 to 98 */

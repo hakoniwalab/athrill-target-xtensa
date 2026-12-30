@@ -36,6 +36,10 @@ typedef struct { uint32 code; } OpDecodedCodeType;
 #define XTENSA_FR_NUM 16U
 #define XTENSA_FCR_ROUNDING 0x3U	/* to nearest, to 0, up, down */
 
+#define XTENSA_REGION_NUM 8U		/* of 512 MiB, each with its access rights */
+#define XTENSA_REGION_SHIFT 29U
+#define XTENSA_REGION_AFTER_RESET 2U	/* everything is allowed */
+
 #define XTENSA_PAGE_SIZE 4096U
 #define XTENSA_PAGE_MASK (XTENSA_PAGE_SIZE - 1U)
 #define XTENSA_DECODE_DIRECTORY_SIZE 1024U
@@ -104,6 +108,8 @@ typedef struct {
 	uint32 icount;
 	uint32 ibreaka[2];
 	uint32 dbreaka[2];
+	uint32 fetch_rights[XTENSA_REGION_NUM];	/* 4 bits, and data_rights: written and read, without an effect */
+	uint32 data_rights[XTENSA_REGION_NUM];
 	uint32 debugcause;
 	uint32 misc[4];
 	uint32 threadptr;

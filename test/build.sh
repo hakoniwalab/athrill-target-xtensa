@@ -23,7 +23,8 @@ link() {
   shift
   end="${end-instructions/print.S}"
   compile -static -Wl,--build-id=none \
-    -Wl,--no-warn-rwx-segments -T "${script:-instructions/link.ld}" -o "$output.elf" "$@" $end -lgcc -lm
+    -Wl,--no-warn-rwx-segments -o "$output.elf" "$@" $end \
+    -T "${script:-instructions/link.ld}" -lgcc -lm
 }
 
 build() {
@@ -94,6 +95,14 @@ link "$work/gpio" '-DHANDLERS="../board/handlers.S"' -DGPIO_ONLY $parts
 expect "$work/gpio.elf" "$work/gpio" --console
 sed '$d' "$work/gpio.expected" > "$work/first"
 head -n "$(wc -l < "$work/first")" board/parts.expected | cmp - "$work/first"
+
+# A program with a part in the flash, in the place of the ROM, and one that the ROM loads: test/boot/boot.c.
+# boot.expected is what athrill3 prints with the ROM. Up to the reset of core 0, which esp-emu does not do, it is
+# the same as what esp-emu prints: esp-emu --chip esp32s3 --firmware <image>
+link boot/flash -T boot/flash.ld -O2 -mlongcalls window/start.S boot/boot.c
+script=boot/link.ld
+link boot/boot -T boot/flash.ld -O2 -mlongcalls -mtext-section-literals boot/start.S boot/boot.c
+script=board/link.ld
 
 # Characters typed on the console: test_programs.py types them
 link board/input '-DHANDLERS="../board/input.S"' -O2 window/start.S board/input.c
