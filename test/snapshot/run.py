@@ -114,7 +114,8 @@ class Sweep:
         if restore:
             command += ["--restore", restore]
         for time, folder in saves:
-            command += ["--save", f"{time}us:{folder}"]
+            # Short names, seen from the working folder: Windows takes 32,767 characters, and there are hundreds.
+            command += ["--save", f"{time}us:{folder.name}"]
         logs = []
         for i, (program, memory, _, frequency) in enumerate(self.plan["machines"]):
             logs.append(self.work / f"{name}-{i}.txt")
