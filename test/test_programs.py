@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs the test programs on athrill3 and compares what they print.
 
-Usage: test/test_programs.py <athrill3>
+Usage: test/test_programs.py <athrill3> <esp32s3.dtb of athrill-device>
 
 With ATHRILL_TEST_MACHINES=1 also two machines in one process.
 """
@@ -33,7 +33,13 @@ PROGRAMS = ("instructions/instructions", "window/window-O2", "window/window-O0",
             "window/interrupts-O2", "window/interrupts-O0",
             "exception/exception", "exception/differences",
             "float/float", "float/rounding", "cores/cores")
-TWO_CORES = ("cores/cores",)
+TWO_CORES = ("cores/cores", "board/board", "board/core1")
+
+# With the board of athrill-device: the program, its expected output, its memory
+BOARD_PROGRAMS = (("interrupts/lines", "interrupts/lines", "instructions"),
+                  ("interrupts/nmi", "interrupts/lines", "instructions"),
+                  ("board/board", "board/board", "board"),
+                  ("board/core1", "board/core1", "board"))
 
 
 def run(athrill, arguments, folder):
@@ -42,18 +48,24 @@ def run(athrill, arguments, folder):
     return done.returncode, done.stdout.decode() + done.stderr.decode()
 
 
-def compared(athrill, folder):
+def results(text):
+    return [line for line in text.splitlines()
+            if re.fullmatch(r"([0-9a-f]{8} )*[0-9a-f]{8}|end|S3 .*", line)]
+
+
+def compared(athrill, folder, board):
     """Programs that print what they worked out: test/build.sh has the expected text."""
-    memory = TEST / "instructions" / "memory.txt"
-    skip = folder / "skip.txt"
-    skip.write_text("DEBUG_FUNC_ENABLE_SKIP_CLOCK 1\n")
-    for program, more in itertools.product(PROGRAMS, ([], ["-d", skip])):
+    programs = [(program, program, "instructions", "") for program in PROGRAMS]
+    programs += [(*names, board) for names in BOARD_PROGRAMS]
+    config = folder / "config.txt"
+    for names, more in itertools.product(programs, ("", "DEBUG_FUNC_ENABLE_SKIP_CLOCK 1\n")):
+        program, expected, memory, devices = names
+        config.write_text(f"{devices}{more}\n")
         cores = "-c2" if program in TWO_CORES else "-c1"
-        status, output = run(athrill, [cores, "-m", memory, *more, "-t", 60000000,
-                                       TEST / f"{program}.elf"], folder)
-        lines = [line for line in output.splitlines()
-                 if re.fullmatch(r"([0-9a-f]{8} )*[0-9a-f]{8}|end", line)]
-        expected = (TEST / f"{program}.expected").read_text().splitlines()
+        status, output = run(athrill, [cores, "-m", TEST / memory / "memory.txt", "-d", config,
+                                       "-t", 60000000, TEST / f"{program}.elf"], folder)
+        lines = results(output)
+        expected = (TEST / f"{expected}.expected").read_text().splitlines()
         if lines != expected:
             different = [i for i, pair in enumerate(zip(lines, expected)) if pair[0] != pair[1]]
             fail(f"{program}: {len(lines)} of {len(expected)} lines, "
@@ -65,8 +77,22 @@ def fail(name, status, output):
     raise SystemExit(f"{name}: exit status {status}\n{output}")
 
 
+def machines(athrill, folder, options, program, expected):
+    """Two of them in one process, each with its own output"""
+    arguments = []
+    for i in range(2):
+        arguments += ["--machine", *options, "--console-log", folder / f"console{i}.txt",
+                      TEST / f"{program}.elf"]
+    status, output = run(athrill, arguments, folder)
+    for i in range(2):  # several machines end with 0
+        if status != 0 or (folder / f"console{i}.txt").read_text() != expected:
+            fail(f"two machines: {program}", status, output)
+    print(f"two machines: {program} as expected")
+
+
 def main():
     athrill = str(pathlib.Path(sys.argv[1]).resolve())
+    board = f"DEVICE_CONFIG_DEVICE_TREE {pathlib.Path(sys.argv[2]).resolve()}\nDEVICE_CPU_FREQ 240\n"
     memory = ["-m", HELLO / "memory.txt"]
     with tempfile.TemporaryDirectory() as name:
         folder = pathlib.Path(name)
@@ -101,19 +127,13 @@ def main():
                 fail(reason, status, output)
             print(lines[0])
 
-        compared(athrill, folder)
+        compared(athrill, folder, board)
 
         if os.environ.get("ATHRILL_TEST_MACHINES"):
-            arguments = []
-            for i in range(2):
-                arguments += ["--machine", "-c1", *memory, "-t", 100000,
-                              "--console-log", folder / f"console{i}.txt",
-                              HELLO / "hello.elf"]
-            status, output = run(athrill, arguments, folder)
-            for i in range(2):  # several machines end with 0
-                if status != 0 or (folder / f"console{i}.txt").read_text() != EXPECTED:
-                    fail("two machines", status, output)
-            print("two machines: as expected")
+            machines(athrill, folder, ["-c1", *memory, "-t", 100000], "hello/hello", EXPECTED)
+            device.write_text(board)
+            machines(athrill, folder, ["-c2", "-m", TEST / "board/memory.txt", "-d", device, "-t", 60000000],
+                     "board/core1", (TEST / "board/core1.expected").read_text())
 
 
 if __name__ == "__main__":

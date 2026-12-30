@@ -1,0 +1,131 @@
+/*
+ * See esp32s3.h. The specifications are in athrill-device,
+ * docs/design/state/esp32s3-intmtx.md and esp32s3-core1.md.
+ */
+#include "esp32s3.h"
+#include "cpu.h"
+#include "target_host.h"
+#include "xtensa_exec.h"
+
+/* TRM, "Interrupt Matrix" and "System Registers" */
+#define MATRIX 0x600c2000U
+#define MATRIX_SIZE 0x1000U
+#define FROM_CPU 0x600c0030U
+#define FROM_CPU_SIZE 0x10U
+#define CORE1_CONTROL 0x600c0000U
+#define CORE1_CONTROL_SIZE 8U
+
+static void update_lines(const XtensaDeviceState *device)
+{
+	uint32 i;
+
+	for (i = 0U; (i < virtual_cpu.core_id_num) && (i < ATHRILL_ESP32S3_CORES); i++) {
+		xtensa_set_lines(&virtual_cpu.cores[i].core, athrill_esp32s3_intmtx_lines(&device->intmtx, i));
+	}
+}
+
+static void update_core1(XtensaDeviceState *device, AthrillEsp32s3Core1Mode before)
+{
+	AthrillEsp32s3Core1Mode mode = athrill_esp32s3_core1_mode(&device->core1);
+	TargetCoreType *core;
+
+	if ((mode == before) || (virtual_cpu.core_id_num < 2U)) {
+		return;
+	}
+	core = &virtual_cpu.cores[1].core;
+	if (before == ATHRILL_ESP32S3_CORE1_RESET) {
+		xtensa_reset(core, virtual_cpu.cores[0].core.clock);
+		update_lines(device);
+	}
+	xtensa_stop(core, mode != ATHRILL_ESP32S3_CORE1_RUNS);
+}
+
+static uint32 matrix_window(uint64 address, uint32 *offset)
+{
+	if (address >= MATRIX) {
+		*offset = (uint32)address - MATRIX;
+		return 0U;
+	}
+	*offset = (uint32)address - FROM_CPU;
+	return 1U;
+}
+
+static sint32 read_matrix(void *instance, uint64 address, uint32 size, uint64 *value)
+{
+	const XtensaDeviceState *device = instance;
+	uint32 offset;
+	uint32 window = matrix_window(address, &offset);
+	uint32 data = 0U;
+	sint32 result = athrill_esp32s3_intmtx_read(&device->intmtx, window, offset, size, &data);
+
+	*value = data;
+	return result;
+}
+
+static sint32 write_matrix(void *instance, uint64 address, uint32 size, uint64 value)
+{
+	XtensaDeviceState *device = instance;
+	uint32 offset;
+	uint32 window = matrix_window(address, &offset);
+	sint32 result = athrill_esp32s3_intmtx_write(&device->intmtx, window, offset, size, (uint32)value);
+
+	update_lines(device);
+	return result;
+}
+
+static sint32 read_core1(void *instance, uint64 address, uint32 size, uint64 *value)
+{
+	const XtensaDeviceState *device = instance;
+	uint32 data = 0U;
+	sint32 result = athrill_esp32s3_core1_read(&device->core1, (uint32)address - CORE1_CONTROL, size, &data);
+
+	*value = data;
+	return result;
+}
+
+static sint32 write_core1(void *instance, uint64 address, uint32 size, uint64 value)
+{
+	XtensaDeviceState *device = instance;
+	AthrillEsp32s3Core1Mode before = athrill_esp32s3_core1_mode(&device->core1);
+	sint32 result = athrill_esp32s3_core1_write(&device->core1, (uint32)address - CORE1_CONTROL, size, (uint32)value);
+
+	update_core1(device, before);
+	return result;
+}
+
+static const AthrillDeviceMmioOps matrix_ops = {
+	ATHRILL_DEVICE_ABI_MAJOR, ATHRILL_DEVICE_ABI_MINOR, sizeof(AthrillDeviceMmioOps), read_matrix, write_matrix
+};
+static const AthrillDeviceMmioOps core1_ops = {
+	ATHRILL_DEVICE_ABI_MAJOR, ATHRILL_DEVICE_ABI_MINOR, sizeof(AthrillDeviceMmioOps), read_core1, write_core1
+};
+
+std_bool esp32s3_init(XtensaDeviceState *device)
+{
+	AthrillDeviceMmioToken token;
+
+	return (xtensa_host_mmio_register(device, MATRIX, MATRIX_SIZE, &matrix_ops, device, &token) == 0)
+		&& (xtensa_host_mmio_register(device, FROM_CPU, FROM_CPU_SIZE, &matrix_ops, device, &token) == 0)
+		&& (xtensa_host_mmio_register(device, CORE1_CONTROL, CORE1_CONTROL_SIZE, &core1_ops, device, &token) == 0);
+}
+
+void esp32s3_reset(XtensaDeviceState *device)
+{
+	athrill_esp32s3_intmtx_reset(&device->intmtx);
+	athrill_esp32s3_core1_reset(&device->core1);
+	update_lines(device);
+	if (virtual_cpu.core_id_num > 1U) {
+		xtensa_stop(&virtual_cpu.cores[1].core, TRUE);
+	}
+}
+
+void esp32s3_set_source(XtensaDeviceState *device, uint32 source, std_bool level)
+{
+	athrill_esp32s3_intmtx_set_source(&device->intmtx, source, level);
+	update_lines(device);
+}
+
+std_bool esp32s3_source(const XtensaDeviceState *device, uint32 source)
+{
+	return ((device->intmtx.src[source / 32U] >> (source % 32U)) & 1U) != 0U;
+}

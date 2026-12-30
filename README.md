@@ -2,7 +2,7 @@
 
 The Xtensa target of [Athrill](https://github.com/toppers/athrill). Its first chip is to be the ESP32-S3, which has two Xtensa LX7 cores.
 
-**It is at its very beginning.** The decoder knows all instructions of the ESP32-S3, and those of the integer core can be executed: arithmetic, shifts, loads and stores, branches, loops, the register window, booleans and MAC16. Exceptions, the interrupt levels, the timers of the core, `waiti` and the single-precision FPU are there too, and two cores run together. The chip's peripherals and the PIE extension are not there yet, and no program for a real board runs. The plan, its stages and what counts as done are in [the first issue](https://github.com/hakoniwalab/athrill-target-xtensa/issues/1).
+**It is at its very beginning.** The decoder knows all instructions of the ESP32-S3, and those of the integer core can be executed: arithmetic, shifts, loads and stores, branches, loops, the register window, booleans and MAC16. Exceptions, the interrupt levels, the timers of the core, `waiti` and the single-precision FPU are there too, and two cores run together. With a board of athrill-device there are the UARTs, the system timer, the timer groups and the interrupt matrix, and core 0 starts core 1. The mask ROM, the flash and the PIE extension are not there yet, and no program for a real board runs. The plan, its stages and what counts as done are in [the first issue](https://github.com/hakoniwalab/athrill-target-xtensa/issues/1).
 
 The goal is to start the official [AtomVM](https://github.com/atomvm/AtomVM) image for the ESP32-S3 unmodified, together with a robot in a simulation, and to save and restore both at any moment.
 
@@ -14,7 +14,7 @@ ESP32 and Espressif are trademarks of Espressif Systems, Xtensa is a trademark o
 
 ## Build and test
 
-It needs CMake, a C and C++ compiler, Python 3, and [Athrill](https://github.com/toppers/athrill) next to this checkout (or `-DATHRILL_SOURCE_DIR=<folder>`).
+It needs CMake, a C and C++ compiler, Python 3, and next to this checkout [Athrill](https://github.com/toppers/athrill) (or `-DATHRILL_SOURCE_DIR=<folder>`) and [athrill-device](https://github.com/hakoniwalab/athrill-device) with its `boards/esp32s3` (or `-DATHRILL_DEVICE_DIR=<folder>`).
 
 ```sh
 cmake -S . -B build
@@ -32,6 +32,24 @@ ctest --test-dir build-machines
 
 Use the `master` branch of Athrill. The tests ran with its commit `b1678343` (2026-12-30).
 
+## The board
+
+`device_config.txt` names the Devicetree of the chip's peripherals, in athrill-device:
+
+```text
+DEVICE_CONFIG_DEVICE_TREE <athrill-device>/boards/esp32s3/esp32s3.dtb
+DEVICE_CPU_FREQ 240
+DEBUG_FUNC_ENABLE_SKIP_CLOCK 1
+```
+
+```sh
+build/athrill3 -c2 -m test/board/memory.txt -d device_config.txt -t 60000000 test/board/board.elf
+```
+
+Core 1 waits until core 0 starts it, as on the chip. What there is: [boards/esp32s3](https://github.com/hakoniwalab/athrill-device/tree/main/boards/esp32s3). Without a Devicetree both cores start together, and the only device is a console at the address of UART0.
+
+`test/board/board.c` is an example: each core has alarms of the system timer and of a timer group, the cores interrupt each other, and both print with interrupts of the UART.
+
 ## The decoder
 
 - `tools/generate_xtensa_instructions.py <llvm/lib/Target/Xtensa>` makes `src/cpu/decoder/xtensa_instructions.{h,c}` from the TableGen files of LLVM. Without `llvm-tblgen`: `tools/xtensa_tablegen.py` reads the forms that these files use.
@@ -40,7 +58,7 @@ Use the `master` branch of Athrill. The tests ran with its commit `b1678343` (20
 
 ## How the instructions are checked
 
-The same program runs here and on Espressif's [esp-emu](https://github.com/espressif/esp-emulator), and both have to print the same: 200 random programs of 8 instructions, C programs whose calls are deeper than the registers, the same C programs while interrupts of three levels come all the time, exceptions and interrupts one by one with what the processor tells their handlers, every instruction of the FPU on special and random values, and two cores that share memory while their timers interrupt them. Rounding in the four modes and the flags of the FPU, which esp-emu does not have, are compared with fractions worked out in Python (`test/float/rounding.py`), also for the division and the square root of GCC's library. `test/build.sh` makes the programs and the expected output; `ctest` needs neither the toolchain nor esp-emu. Where the public documents and esp-emu leave something open, [docs/undecided.md](docs/undecided.md) says what this simulator does.
+The same program runs here and on Espressif's [esp-emu](https://github.com/espressif/esp-emulator), and both have to print the same: 200 random programs of 8 instructions, C programs whose calls are deeper than the registers, the same C programs while interrupts of three levels come all the time, exceptions and interrupts one by one with what the processor tells their handlers, every instruction of the FPU on special and random values, two cores that share memory while their timers interrupt them, each interrupt line and the NMI, and two cores with the UART, the timers and the interrupt matrix. Rounding in the four modes and the flags of the FPU, which esp-emu does not have, are compared with fractions worked out in Python (`test/float/rounding.py`), also for the division and the square root of GCC's library. `test/build.sh` makes the programs and the expected output; `ctest` needs neither the toolchain nor esp-emu. Where the public documents and esp-emu leave something open, [docs/undecided.md](docs/undecided.md) says what this simulator does.
 
 ## License
 

@@ -64,11 +64,19 @@ void cpu_init(void)
 
 void cpu_reset(CoreIdType id)
 {
-	TargetCoreType *core = &virtual_cpu.cores[id].core;
+	virtual_cpu.cores[id].core.core_id = id;
+	xtensa_reset(&virtual_cpu.cores[id].core, 0U);
+}
+
+void xtensa_reset(TargetCoreType *core, uint64 clock)
+{
+	CoreIdType id = core->core_id;
 
 	xtensa_forget_code(core);
 	memset(core, 0, sizeof(*core));
 	core->core_id = id;
+	core->clock = clock;
+	core->reg.ccount_offset = 0U - (uint32)clock;
 	core->reg.pc = XTENSA_RESET_VECTOR;
 	core->reg.window_start = 1U;
 	core->reg.ps = XTENSA_PS_INTLEVEL | XTENSA_PS_EXCM;

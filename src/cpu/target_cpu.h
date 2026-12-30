@@ -93,7 +93,7 @@ typedef struct {
 	uint32 vecbase;
 	uint32 exccause;
 	uint32 excvaddr;
-	uint32 interrupt;	/* a bit for each of the 32 interrupts */
+	uint32 interrupt;	/* a bit for each of the 32 interrupts, without those that follow their line */
 	uint32 intenable;
 	uint32 ccount_offset;	/* CCOUNT is the clock plus this */
 	uint32 ccompare[XTENSA_TIMER_NUM];
@@ -117,10 +117,13 @@ typedef struct TargetCoreTypeTag {
 	CpuRegisterType reg;
 	uint32 next_pc;		/* where execution goes on after this instruction */
 	uint64 instructions;	/* since reset */
-	std_bool is_halt;	/* until an interrupt */
+	std_bool is_halt;	/* until an interrupt; also while the core is stopped */
+	std_bool is_stopped;	/* from outside the core */
+	std_bool was_halt;	/* before it was stopped */
 	const char *fault;	/* why the simulator stopped the core; NULL: running */
 	uint32 fault_address;
 	/* The rest follows from the state above and from memory: a snapshot leaves it out. */
+	uint32 lines;		/* the levels of the interrupt lines, from the interrupt matrix */
 	uint64 clock;		/* the machine's clock */
 	uint64 timer_clock[XTENSA_TIMER_NUM];	/* when CCOUNT is CCOMPARE the next time */
 	uint64 event_clock;	/* no timer and no interrupt has to be looked at before */

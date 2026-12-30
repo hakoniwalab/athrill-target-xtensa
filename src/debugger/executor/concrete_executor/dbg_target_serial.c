@@ -4,7 +4,7 @@
  */
 #include "concrete_executor/target/dbg_target_serial.h"
 #include "cpu.h"
-#include "device_state.h"
+#include "device_tree.h"
 #include "std_errno.h"
 #include <stdio.h>
 #include <unistd.h>
@@ -14,12 +14,10 @@ static FILE *console_file(uint8 channel)
 	return (channel != 0U) ? stderr : stdout;
 }
 
-/* Nothing takes input yet: the console of mpu_config.c only prints. */
+/* The console of mpu_config.c only prints. */
 Std_ReturnType dbg_serial_in(uint8 channel, uint8 data)
 {
-	(void)channel;
-	(void)data;
-	return STD_E_INVALID;
+	return ((channel == 0U) && xtensa_board_console_input(data)) ? STD_E_OK : STD_E_INVALID;
 }
 
 bool dbg_serial_getchar(uint8 channel, uint8 *data)

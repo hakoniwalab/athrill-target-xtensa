@@ -1,13 +1,32 @@
 /*
  * The end of the test programs: a line of hexadecimal words for each result,
  * from "results", which has 256 bytes for each, and the word "end".
+ *
+ * With UART0_IS_REAL the UART is the board's: it takes only whole words, and
+ * its queue may be full. It runs as fast as it can.
  */
+	.macro	put character
+#ifdef UART0_IS_REAL
+.Lwait\@:
+	l32i	a12, a2, 0x1c		/* UART_STATUS */
+	extui	a12, a12, 22, 4		/* 64 characters or more wait */
+	bnez	a12, .Lwait\@
+	s32i	\character, a2, 0
+#else
+	s8i	\character, a2, 0
+#endif
+	.endm
+
 	.section .text
 	.literal_position
 	.global print
 	.align 4
 print:
 	movi	a2, 0x60000000		/* the FIFO of UART0 */
+#ifdef UART0_IS_REAL
+	movi	a3, 1
+	s32i	a3, a2, 0x14		/* UART_CLKDIV */
+#endif
 	movi	a3, results
 	movi	a4, blocks
 	l32i	a4, a4, 0
@@ -28,7 +47,7 @@ print:
 	movi	a10, 'a' - 10
 .Lput:
 	add	a10, a10, a9
-	s8i	a10, a2, 0
+	put	a10
 	addi	a8, a8, -4
 	bgez	a8, .Ldigit
 	addi	a5, a5, 4
@@ -36,16 +55,16 @@ print:
 	movi	a10, ' '
 	movi	a9, '\n'
 	moveqz	a10, a9, a6
-	s8i	a10, a2, 0
+	put	a10
 	bnez	a6, .Lword
 	addmi	a3, a3, 256
 	addi	a4, a4, -1
 	bnez	a4, .Lline
 	movi	a10, 'e'
-	s8i	a10, a2, 0
+	put	a10
 	movi	a10, 'n'
-	s8i	a10, a2, 0
+	put	a10
 	movi	a10, 'd'
-	s8i	a10, a2, 0
-	s8i	a11, a2, 0
+	put	a10
+	put	a11
 	j	.

@@ -20,7 +20,7 @@ typedef enum {
 #define UR_FCR 232
 #define UR_FSR 233
 
-#define SOFTWARE_INTERRUPTS 0x20000080U	/* the only ones that a program sets and clears */
+#define SOFTWARE_INTERRUPTS 0x20000080U	/* a program sets and clears them */
 #define CONFIGID0 0xc2f0fffeU		/* of the ESP32-S3: core-isa.h of ESP-IDF */
 #define CONFIGID1 0x23090f1fU
 
@@ -103,7 +103,7 @@ static Std_ReturnType read_function(TargetCoreType *core, uint32 number, uint32 
 {
 	switch (number) {
 	case SR_INTERRUPT:
-		*value = core->reg.interrupt;
+		*value = xtensa_interrupts(core);
 		return STD_E_OK;
 	case SR_CCOUNT:
 		*value = (uint32)core->clock + core->reg.ccount_offset;
@@ -144,7 +144,7 @@ static Std_ReturnType write_function(TargetCoreType *core, uint32 number, uint32
 		xtensa_update_interrupts(core);
 		return STD_E_OK;
 	case SR_INTCLEAR:
-		core->reg.interrupt &= ~(value & SOFTWARE_INTERRUPTS);
+		core->reg.interrupt &= ~(value & (SOFTWARE_INTERRUPTS | XTENSA_EDGE_INTERRUPTS));
 		xtensa_update_interrupts(core);
 		return STD_E_OK;
 	case SR_CCOUNT:

@@ -13,16 +13,17 @@ compile() {
   "$bin/xtensa-esp32s3-elf-gcc" -Wall -Wextra -ffreestanding -nostdlib "$@"
 }
 
-expect() {      # the program that esp-emu runs, the name of the expected output
-  python3 -B ../tools/run_on_esp_emu.py --esp-emu "$emulator" --toolchain "$bin" "$1" > "$2.expected"
+expect() {      # the program that esp-emu runs, the name of the expected output, options
+  python3 -B ../tools/run_on_esp_emu.py --esp-emu "$emulator" --toolchain "$bin" $3 "$1" > "$2.expected"
   echo "$2: $(wc -l < "$2.expected") lines"
 }
 
 link() {
   output="$1"
   shift
+  end="${end-instructions/print.S}"
   compile -static -Wl,--build-id=none \
-    -Wl,--no-warn-rwx-segments -T "${script:-instructions/link.ld}" -o "$output.elf" "$@" instructions/print.S -lgcc -lm
+    -Wl,--no-warn-rwx-segments -T "${script:-instructions/link.ld}" -o "$output.elf" "$@" $end -lgcc -lm
 }
 
 build() {
@@ -66,3 +67,19 @@ expect "$work/cores.elf" cores/cores
 # Each copy has the same results as alone
 { sed '$d' window/interrupts-O2.expected; sed '$d' window/interrupts-O0.expected; } > "$work/alone"
 head -n "$(wc -l < "$work/alone")" cores/cores.expected | cmp - "$work/alone"
+
+# With the board of athrill-device: the lines of the interrupts. INTENABLE does not change what the NMI does,
+# except in esp-emu.
+script=instructions/link.ld
+lines="-DUART0_IS_REAL -O2 window/start.S interrupts/lines.c"
+build interrupts/lines '-DHANDLERS="../interrupts/handlers.S"' $lines
+link interrupts/nmi '-DHANDLERS="../interrupts/handlers.S"' -DNMI_ENABLED=0 $lines
+
+# Both cores with the peripherals; core1 also stops core 1, which esp-emu does not do. board/core1.expected is
+# what athrill3 prints, checked by hand against docs/design/state/esp32s3-core1.md of athrill-device.
+script=board/link.ld
+end=
+board="-DCORE1_STACK_END=core1_stack+8192 -O2 window/start.S board/board.c"
+link board/board '-DHANDLERS="../board/handlers.S"' $board
+expect board/board.elf board/board --console
+link board/core1 '-DHANDLERS="../board/handlers.S"' -DSTOP_CORE1 $board
