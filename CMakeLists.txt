@@ -88,6 +88,7 @@ add_library(athrill_xtensa_cpu STATIC ${XTENSA_CPU_SOURCES} "${ATHRILL_SRC_DIR}/
 xtensa_target(athrill_xtensa_cpu)
 
 set(XTENSA_DEVICE_SOURCES
+  src/device/xtensa_cpu_clock.c
   src/device/device.c
   src/device/device_tree.c
   src/device/esp32s3.c
@@ -138,10 +139,16 @@ if(BUILD_TESTING)
 
   # With the ROM, which is not part of this repository: README.md
   set(XTENSA_ESP32S3_ROM "" CACHE FILEPATH "esp32s3_rev0_rom.elf, for the test boot")
+  set(XTENSA_ATOMVM_FLASH "" CACHE FILEPATH "AtomVM with hello_world.avm, for the test boot")
   if(XTENSA_ESP32S3_ROM)
     add_test(NAME boot COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/test_boot.py"
-      $<TARGET_FILE:athrill3> "${ATHRILL_DEVICE_DIR}/boards/esp32s3/esp32s3.dtb" "${XTENSA_ESP32S3_ROM}")
+      $<TARGET_FILE:athrill3> "${ATHRILL_DEVICE_DIR}/boards/esp32s3/esp32s3.dtb" "${XTENSA_ESP32S3_ROM}"
+      ${XTENSA_ATOMVM_FLASH})
   endif()
+
+  add_executable(cpu_clock_test test/cpu_clock_test.c src/device/xtensa_cpu_clock.c)
+  target_include_directories(cpu_clock_test PRIVATE src/device "${ATHRILL_SRC_DIR}/inc")
+  add_test(NAME cpu-clock COMMAND cpu_clock_test)
 
   add_executable(decoder_dump test/decoder_dump.c src/cpu/decoder/xtensa_decode.c
     src/cpu/decoder/xtensa_instructions.c)

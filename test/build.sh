@@ -85,6 +85,10 @@ link board/board '-DHANDLERS="../board/handlers.S"' $board
 expect board/board.elf board/board --console
 link board/core1 '-DHANDLERS="../board/handlers.S"' -DSTOP_CORE1 $board
 
+# The clocks of the CPU. CCOUNT of esp-emu always goes at 240 MHz, so board/clock.expected is what athrill3 prints,
+# checked by hand against clock.c.
+link board/clock '-DHANDLERS="../board/handlers.S"' -O2 window/start.S board/clock.c
+
 # GPIO, PWM and I2C. esp-emu has the first part, whose lines begin the expected output; the rest is what athrill3
 # prints, checked by hand against parts.c. parts.dtb is parts.dts, with athrill-device next to this checkout:
 #   cpp -nostdinc -undef -x assembler-with-cpp -I ../../athrill-device/boards/esp32s3 board/parts.dts > parts.pre.dts

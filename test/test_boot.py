@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Lets Espressif's mask ROM load a program from the flash, and compares the console.
 
-Usage: test/test_boot.py <athrill3> <esp32s3.dtb of athrill-device> <esp32s3_rev0_rom.elf>
+Usage: test/test_boot.py <athrill3> <esp32s3.dtb of athrill-device> <esp32s3_rev0_rom.elf> [<AtomVM with hello_world.avm>]
 """
 import pathlib
 import subprocess
@@ -12,6 +12,8 @@ from test_programs import TEST, fail, run
 
 TOOLS = TEST.parent / "tools"
 BEGIN = "ESP-ROM:"
+ATOMVM = ("cpu freq: 160000000 Hz", "\nhello_world\n", "\nAtomVM finished with return value: ok\n",
+          "AtomVM application terminated.")
 
 
 def console(output):
@@ -46,6 +48,15 @@ def main():
         if "invalid header: 0xffffffff\n" not in text or "\nrst:0x7 (TG0WDT_SYS_RST),boot:" not in text:
             fail("empty flash", status, output[-3000:])
         print("empty flash: the watchdog resets the chip")
+
+        if len(sys.argv) > 4:
+            image = pathlib.Path(sys.argv[4]).resolve()
+            for more in ("", "DEBUG_FUNC_ENABLE_SKIP_CLOCK 1\n"):
+                status, output = boot(f"DEVICE_CONFIG_FLASH_main {image}\n{more}", 180000000)
+                places = [console(output).find(line) for line in ATOMVM]
+                if -1 in places or places != sorted(places) or console(output).count(BEGIN) != 1:
+                    fail("AtomVM", status, output[-6000:])
+            print("AtomVM: runs hello_world to its end")
 
 
 if __name__ == "__main__":

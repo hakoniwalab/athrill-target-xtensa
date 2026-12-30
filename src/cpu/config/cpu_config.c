@@ -77,6 +77,7 @@ void xtensa_reset(TargetCoreType *core, uint64 clock)
 	memset(core, 0, sizeof(*core));
 	core->core_id = id;
 	core->clock = clock;
+	core->event_test = clock;
 	core->reg.ccount_offset = 0U - (uint32)clock;
 	core->reg.pc = XTENSA_RESET_VECTOR;
 	core->reg.window_start = 1U;
@@ -101,7 +102,7 @@ static void report_stop(const TargetCoreType *core, const XtensaDecodedInstructi
 
 #define NO_JUMP 0xffffffffU	/* no program has an instruction there */
 
-/* One instruction, one clock */
+/* One instruction, one cycle */
 static Std_ReturnType execute_one(CpuCoreType *cpu_core)
 {
 	TargetCoreType *core = &cpu_core->core;
@@ -151,7 +152,11 @@ Std_ReturnType cpu_supply_clock_for(CpuType *cpu, CoreIdType id)
 	uint32 pc;
 	Std_ReturnType err;
 
-	if (core->clock >= core->event_clock) {
+	if (core->event_test >= core->event_clock) {
+		if (core->event_test == UINT64_MAX) {
+			cpu_core->elaps++;
+			return STD_E_OK;
+		}
 		xtensa_run_event(core);
 	}
 	pc = core->reg.pc;

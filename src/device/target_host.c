@@ -315,6 +315,13 @@ static void request_cpu_reset(void *context, uint32 reason)
 	device->tick_now = TRUE;
 }
 
+static void set_cpu_clock(void *context, uint64 hz)
+{
+	XtensaDeviceState *device = context;
+
+	xtensa_cpu_clock_set(&device->cpu_clock, cpuemu_get_clock(), hz, time_frequency_hz(context));
+}
+
 static void end_batch(void *context)
 {
 	XtensaDeviceState *device = context;
@@ -361,6 +368,7 @@ const AthrillDeviceTargetOps xtensa_host_ops = {
 	.end_batch = end_batch,
 	.request_system_reset = request_system_reset,
 	.request_cpu_reset = request_cpu_reset,
+	.set_cpu_clock = set_cpu_clock,
 #ifdef ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE
 	.console_read = console_read,
 	.restoring = restoring,

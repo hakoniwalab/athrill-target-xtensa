@@ -99,7 +99,7 @@ typedef struct {
 	uint32 excvaddr;
 	uint32 interrupt;	/* a bit for each of the 32 interrupts, without those that follow their line */
 	uint32 intenable;
-	uint32 ccount_offset;	/* CCOUNT is the clock plus this */
+	uint32 ccount_offset;	/* CCOUNT is TargetCoreType.clock plus this */
 	uint32 ccompare[XTENSA_TIMER_NUM];
 	uint32 cpenable;
 	uint32 memctl;		/* what is written, without an effect, up to dbreaka */
@@ -130,7 +130,8 @@ typedef struct TargetCoreTypeTag {
 	uint32 fault_address;
 	/* The rest follows from the state above and from memory: a snapshot leaves it out. */
 	uint32 lines;		/* the levels of the interrupt lines, from the interrupt matrix */
-	uint64 clock;		/* the machine's clock */
+	uint64 clock;		/* in cycles of the CPU: src/device/xtensa_cpu_clock.h */
+	uint64 event_test;	/* clock, or UINT64_MAX: no cycle begins now, and the core waits */
 	uint64 timer_clock[XTENSA_TIMER_NUM];	/* when CCOUNT is CCOMPARE the next time */
 	uint64 event_clock;	/* no timer and no interrupt has to be looked at before */
 	uint32 window_free;	/* steps of the window without registers of a caller: 0 to 3 */

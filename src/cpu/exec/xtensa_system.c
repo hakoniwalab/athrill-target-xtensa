@@ -328,3 +328,13 @@ XTENSA_EXECUTE(WDTLB)
 	core->reg.data_rights[AR(1) >> XTENSA_REGION_SHIFT] = AR(0) & 0xfU;
 	return STD_E_OK;
 }
+
+/*
+ * rer at, as: the debug units of the core. They are not there: no debugger is
+ * connected, nothing is traced or counted.
+ */
+XTENSA_EXECUTE(RER)
+{
+	AR(0) = 0U;
+	return STD_E_OK;
+}

@@ -13,6 +13,7 @@
 #include "std_device_ops.h"
 #include "std_errno.h"
 #include "xtensa_exec.h"
+#include <string.h>
 #include "esp32s3.h"
 #ifdef ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE
 #include "target_console_input.h"
@@ -102,6 +103,7 @@ void device_init(CpuType *cpu, DeviceClockType *clock)
 	clock->min_intr_interval = DEVICE_CLOCK_MAX_INTERVAL;
 	clock->can_skip_clock = TRUE;
 	clock->is_halt = FALSE;
+	memset(&device->cpu_clock, 0, sizeof(device->cpu_clock));
 	device->machine = athrill_current_thread_machine();
 #ifdef ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE
 	(void)snprintf(device->machine_index, sizeof(device->machine_index), "%u", athrill_machine_index(device->machine));
@@ -132,6 +134,7 @@ void device_reset(CpuType *cpu, DeviceClockType *clock)
 static void apply_reset(XtensaDeviceState *device, uint64 clock)
 {
 	std_bool system = device->reset_system;
+	uint64 cycles = xtensa_cpu_clock_cycles(&device->cpu_clock, clock);
 	uint32 i;
 
 	device->reset_system = FALSE;
@@ -141,7 +144,7 @@ static void apply_reset(XtensaDeviceState *device, uint64 clock)
 		return;
 	}
 	for (i = 0U; i < virtual_cpu.core_id_num; i++) {
-		xtensa_reset(&virtual_cpu.cores[i].core, clock);
+		xtensa_reset(&virtual_cpu.cores[i].core, cycles);
 	}
 	esp32s3_reset(device);
 	device->tick_now = TRUE;
@@ -150,10 +153,34 @@ static void apply_reset(XtensaDeviceState *device, uint64 clock)
 	}
 }
 
+/* The cores have fewer cycles than the machine has clocks. */
+static void supply_slower_cores(DeviceClockType *clock)
+{
+	XtensaDeviceState *device = clock->target_device;
+	std_bool begins = xtensa_cpu_clock_advance(&device->cpu_clock, clock->clock);
+	uint64 cycles = device->cpu_clock.cycles;
+	uint32 i;
+
+	for (i = 0U; i < virtual_cpu.core_id_num; i++) {
+		TargetCoreType *core = &virtual_cpu.cores[i].core;
+		uint64 interval = 1U;
+
+		core->clock = cycles;
+		core->event_test = begins ? cycles : UINT64_MAX;
+		if (core->event_clock > cycles) {
+			interval = xtensa_cpu_clock_until(&device->cpu_clock, core->event_clock - cycles);
+		}
+		if (interval < clock->min_intr_interval) {
+			clock->min_intr_interval = interval;
+		}
+	}
+}
+
 void device_supply_clock(DeviceClockType *clock)
 {
 	CpuType *cpu = &virtual_cpu;
 	XtensaDeviceState *device = clock->target_device;
+	uint64 cycles;
 	uint32 i;
 
 	clock->can_skip_clock = TRUE;
@@ -169,12 +196,18 @@ void device_supply_clock(DeviceClockType *clock)
 		if (device->next_tick != UINT64_MAX) {
 			clock->min_intr_interval = device->next_tick - clock->clock;
 		}
+		if (device->cpu_clock.period != 0U) {
+			supply_slower_cores(clock);
+			return;
+		}
 	}
+	cycles = clock->clock - device->cpu_clock.behind;
 	for (i = 0U; i < cpu->core_id_num; i++) {
 		TargetCoreType *core = &cpu->cores[i].core;
 		uint64 interval;
 
-		core->clock = clock->clock;
+		core->clock = cycles;
+		core->event_test = cycles;
 		interval = (core->event_clock > core->clock) ? (core->event_clock - core->clock) : 1U;
 		if (interval < clock->min_intr_interval) {
 			clock->min_intr_interval = interval;

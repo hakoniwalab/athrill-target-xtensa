@@ -1,0 +1,30 @@
+S3 core 0: crystal / 2: 20
+S3 core 0:   CCOUNT goes on over the change: 1
+S3 core 0:   MHz by CCOUNT: 20
+S3 core 0:   units of 100 us until the timer: 20
+S3 core 0: crystal: 40
+S3 core 0:   CCOUNT goes on over the change: 1
+S3 core 0:   MHz by CCOUNT: 40
+S3 core 0:   units of 100 us until the timer: 20
+S3 core 0: PLL of 480 MHz: 80
+S3 core 0:   CCOUNT goes on over the change: 1
+S3 core 0:   MHz by CCOUNT: 80
+S3 core 0:   units of 100 us until the timer: 20
+S3 core 0: PLL of 480 MHz: 160
+S3 core 0:   CCOUNT goes on over the change: 1
+S3 core 0:   MHz by CCOUNT: 160
+S3 core 0:   units of 100 us until the timer: 20
+S3 core 0: PLL of 480 MHz: 240
+S3 core 0:   CCOUNT goes on over the change: 1
+S3 core 0:   MHz by CCOUNT: 240
+S3 core 0:   units of 100 us until the timer: 20
+S3 core 0: PLL of 320 MHz: 160
+S3 core 0:   CCOUNT goes on over the change: 1
+S3 core 0:   MHz by CCOUNT: 160
+S3 core 0:   units of 100 us until the timer: 20
+S3 core 0: RC_FAST / 7: 3
+S3 core 0:   CCOUNT goes on over the change: 1
+S3 core 0:   MHz by CCOUNT: 3
+S3 core 0:   units of 100 us until the timer: 24
+S3 core 0: a debugger is there: 0
+S3 end

@@ -9,6 +9,7 @@
 #include "athrill_esp32s3_core1.h"
 #include "athrill_esp32s3_intmtx.h"
 #include "athrill_machine_thread.h"
+#include "xtensa_cpu_clock.h"
 #include "esp32s3_memory.h"
 #include <stdio.h>
 
@@ -44,6 +45,7 @@ typedef struct TargetDeviceState {
 	uint64 next_tick;		/* the clock of their next event */
 	std_bool reset_system;		/* a device asked for it: at the next clock */
 	std_bool reset_core0;
+	XtensaCpuClock cpu_clock;
 	RegisterWindow windows[MAX_REGISTER_WINDOWS];
 	NumericHostValue numeric_values[MAX_HOST_VALUES];
 	uint32 numeric_value_count;

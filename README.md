@@ -2,16 +2,16 @@
 
 The Xtensa target of [Athrill](https://github.com/toppers/athrill). Its first chip is to be the ESP32-S3, which has two Xtensa LX7 cores.
 
-**It is at its beginning: the chip's mask ROM starts and loads a small program from the flash. No program made with ESP-IDF was tried yet.** The plan, its stages and what counts as done are in [the first issue](https://github.com/hakoniwalab/athrill-target-xtensa/issues/1).
+**The official image of [AtomVM](https://github.com/atomvm/AtomVM) 0.6.6 runs unmodified, from the chip's mask ROM to the end of `hello_world`.** The plan, its stages and what counts as done are in [the first issue](https://github.com/hakoniwalab/athrill-target-xtensa/issues/1).
 
 | | |
 |---|---|
-| Works | the integer instructions with the register window, loops, booleans and MAC16; exceptions, the interrupt levels, the timers of the core and `waiti`; the single-precision FPU; two cores; with a board of athrill-device the UARTs, the system timer, the timer groups, GPIO, I2C, SPI2, LEDC, ADC and DMA, the interrupt matrix and the start of core 1; the start from the mask ROM, the flash with its window at two addresses, and resets by the program and the watchdogs |
+| Works | the integer instructions with the register window, loops, booleans and MAC16; exceptions, the interrupt levels, the timers of the core and `waiti`; the single-precision FPU; two cores; with a board of athrill-device the UARTs, the system timer, the timer groups, GPIO, I2C, SPI2, LEDC, ADC and DMA, the interrupt matrix and the start of core 1; the clock that the program selects for the CPU; the start from the mask ROM, the flash with its window at two addresses, and resets by the program and the watchdogs |
 | Decoded, but not executed | the 128-bit instructions of the ESP32-S3 (PIE). The simulator stops with the name of the instruction |
-| Not there | the other peripherals, the external RAM, the cache, and the CPU's own clock: it always runs at `DEVICE_CPU_FREQ`. Only a build for several machines takes characters typed on the console |
+| Not there | the other peripherals, the external RAM, the cache, the radio. Only a build for several machines takes characters typed on the console |
 | Not compared | with a real chip. The instructions were compared with Espressif's esp-emu, see [below](#how-the-instructions-are-checked) |
 
-The goal is to start the official [AtomVM](https://github.com/atomvm/AtomVM) image for the ESP32-S3 unmodified, together with a robot in a simulation, and to save and restore both at any moment.
+The goal is to run that image together with a robot in a simulation, and to save and restore both at any moment.
 
 - **Here:** the processor, the start of a program from the mask ROM and the flash image, and their tests.
 - **In [athrill-device](https://github.com/hakoniwalab/athrill-device):** the peripherals, such as UART and timers.
@@ -55,9 +55,9 @@ DEBUG_FUNC_ENABLE_SKIP_CLOCK 1
 build/athrill3 -c2 -m test/board/memory.txt -d device_config.txt -t 60000000 test/board/board.elf
 ```
 
-Core 1 waits until core 0 starts it, as on the chip. What there is: [boards/esp32s3](https://github.com/hakoniwalab/athrill-device/tree/main/boards/esp32s3). Without a Devicetree both cores start together, and the only device is a console at the address of UART0.
+`DEVICE_CPU_FREQ` is the clock of the simulation, also for `-t`. The CPU starts at 20 MHz, as the chip does, and has at most `DEVICE_CPU_FREQ`; the program selects its clock. Core 1 waits until core 0 starts it. What there is: [boards/esp32s3](https://github.com/hakoniwalab/athrill-device/tree/main/boards/esp32s3). Without a Devicetree both cores start together, and the only device is a console at the address of UART0.
 
-`test/board/board.c` is an example: each core has alarms of the system timer and of a timer group, the cores interrupt each other, and both print with interrupts of the UART. `test/board/parts.c` switches a pin, counts the periods of a PWM on another one, and writes and reads a memory on I2C, which `test/board/parts.dts` adds to the board.
+`test/board/board.c` is an example: each core has alarms of the system timer and of a timer group, the cores interrupt each other, and both print with interrupts of the UART. `test/board/parts.c` switches a pin, counts the periods of a PWM on another one, and writes and reads a memory on I2C, which `test/board/parts.dts` adds to the board. `test/board/clock.c` measures the clocks of the CPU.
 
 In a build for several machines, `athrill3 --test` can type on UART0 and wait for what the program prints. `test/test_programs.py` has an example (`TYPED`).
 
@@ -78,7 +78,28 @@ DEVICE_CONFIG_FLASH_main flash.bin
 
 `tools/esp32s3_image.py` makes such a file from a program like `test/boot/boot.c`. `test/board/memory.txt` has the memory of the chip. SRAM 1, the upper part of the ROM and the window of the flash are in it twice, once for each bus, and the simulator joins them.
 
-Give CMake `-DXTENSA_ESP32S3_ROM=<esp32s3_rev0_rom.elf>` to have the start from the ROM as a test.
+### AtomVM
+
+Take `AtomVM-esp32s3-v0.6.6.img` and `hello_world-v0.6.6.avm` from its [releases](https://github.com/atomvm/AtomVM/releases), and put the program at 0x210000:
+
+```sh
+cp AtomVM-esp32s3-v0.6.6.img flash.bin
+dd if=hello_world-v0.6.6.avm of=flash.bin bs=65536 seek=33 conv=notrunc
+build/athrill3 -c2 -m test/board/memory.txt -d device_config.txt -t 180000000 rom.elf
+```
+
+```text
+AtomVM init.
+Starting application...
+hello_world
+AtomVM finished with return value: ok
+```
+
+Warnings about calibration come from the eFuses, which are empty here. The flash image is only read: what a program writes is gone at the end.
+
+### As a test
+
+Give CMake `-DXTENSA_ESP32S3_ROM=<esp32s3_rev0_rom.elf>` to have the start from the ROM as a test, and `-DXTENSA_ATOMVM_FLASH=<flash.bin>` for AtomVM.
 
 ## The decoder
 

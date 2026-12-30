@@ -40,6 +40,7 @@ BOARD_PROGRAMS = (("interrupts/lines", "interrupts/lines", "board"),
                   ("interrupts/nmi", "interrupts/lines", "board"),
                   ("board/board", "board/board", "board"),
                   ("board/core1", "board/core1", "board"),
+                  ("board/clock", "board/clock", "board"),
                   ("board/parts", "board/parts", "board"))
 
 
