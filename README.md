@@ -22,6 +22,16 @@ cmake --build build
 ctest --test-dir build
 ```
 
+For several machines in one process (`--machine`), each with its own cores and memory, use a build folder of its own:
+
+```sh
+cmake -S . -B build-machines -DATHRILL_ENABLE_MULTI_INSTANCE=ON
+cmake --build build-machines
+ctest --test-dir build-machines
+```
+
+Use the `master` branch of Athrill. The tests ran with its commit `b1678343` (2026-12-30).
+
 ## The decoder
 
 - `tools/generate_xtensa_instructions.py <llvm/lib/Target/Xtensa>` makes `src/cpu/decoder/xtensa_instructions.{h,c}` from the TableGen files of LLVM. Without `llvm-tblgen`: `tools/xtensa_tablegen.py` reads the forms that these files use.
