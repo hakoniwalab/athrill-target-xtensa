@@ -8,9 +8,9 @@
  * the case, which has to take its cause away.
  */
 #ifdef DIFFERENCES
-#define LINES 12
+#define LINES 14
 #else
-#define LINES 80
+#define LINES 94
 #endif
 
 	.macro	handler offset, level, target
@@ -554,6 +554,76 @@ start:
 	addi	a2, a2, 1
 	wsr.intset	a5
 1:	nop
+	call0	note
+
+/* The FPU is off, then on */
+	movi	a2, 0
+	wsr.intenable	a2
+	wsr.cpenable	a2
+	rsync
+	case	80
+	add.s	f0, f1, f2
+	case	81
+	movi	a3, memory
+	lsip	f0, a3, 4
+	case	84
+	olt.s	b0, f1, f2
+	case	85
+	movi	a4, 1
+	wsr.cpenable	a4
+	rsync
+	movi	a4, 2
+	wur.fcr	a4
+	movi	a2, 0
+	rur.fcr	a2
+	call0	note
+	movi	a4, 0
+	wur.fcr	a4
+	movi	a3, memory
+	movi	a4, 0x3fc00000
+	s32i	a4, a3, 0
+	addi	a4, a4, 1
+	s32i	a4, a3, 4
+	addi	a4, a4, 1
+	s32i	a4, a3, 8
+	addi	a4, a4, 1
+	s32i	a4, a3, 12
+	case	86
+	lsi	f1, a3, 4
+	rfr	a2, f1
+	call0	note
+	case	87
+	lsip	f2, a3, 8
+	rfr	a2, f2
+	call0	note
+	case	88
+	movi	a4, 4
+	lsx	f3, a3, a4
+	rfr	a2, f3
+	call0	note
+	case	89
+	lsxp	f15, a3, a4
+	rfr	a2, f15
+	call0	note
+	case	90
+	ssi	f1, a3, 8
+	l32i	a2, a3, 8
+	call0	note
+	case	91
+	ssip	f2, a3, 4
+	l32i	a2, a3, -4
+	call0	note
+	case	92
+	movi	a4, 3			/* not aligned */
+	ssx	f3, a3, a4
+	l32i	a2, a3, 3
+	call0	note
+	case	93
+	ssxp	f15, a3, a4
+	l32i	a2, a3, -3
+	call0	note
+	lsxp	f0, a3, a4
+	rfr	a2, f0
 	call0	note
 
 /* Fill the lines that are left */

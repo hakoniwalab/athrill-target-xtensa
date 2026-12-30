@@ -24,6 +24,7 @@ extern const XtensaExecutor xtensa_executors[XTENSA_INSTRUCTION_NUM];
 #define XTENSA_CAUSE_FETCH_PROHIBITED 20U
 #define XTENSA_CAUSE_LOAD_PROHIBITED 28U
 #define XTENSA_CAUSE_STORE_PROHIBITED 29U
+#define XTENSA_CAUSE_COPROCESSOR0 32U	/* the FPU, while CPENABLE has it off */
 
 /*
  * The instruction has no result, and the program goes on in the handler of the

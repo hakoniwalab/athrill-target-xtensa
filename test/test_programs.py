@@ -31,7 +31,9 @@ STOPS = (
 
 PROGRAMS = ("instructions/instructions", "window/window-O2", "window/window-O0",
             "window/interrupts-O2", "window/interrupts-O0",
-            "exception/exception", "exception/differences")
+            "exception/exception", "exception/differences",
+            "float/float", "float/rounding", "cores/cores")
+TWO_CORES = ("cores/cores",)
 
 
 def run(athrill, arguments, folder):
@@ -46,7 +48,8 @@ def compared(athrill, folder):
     skip = folder / "skip.txt"
     skip.write_text("DEBUG_FUNC_ENABLE_SKIP_CLOCK 1\n")
     for program, more in itertools.product(PROGRAMS, ([], ["-d", skip])):
-        status, output = run(athrill, ["-c1", "-m", memory, *more, "-t", 60000000,
+        cores = "-c2" if program in TWO_CORES else "-c1"
+        status, output = run(athrill, [cores, "-m", memory, *more, "-t", 60000000,
                                        TEST / f"{program}.elf"], folder)
         lines = [line for line in output.splitlines()
                  if re.fullmatch(r"([0-9a-f]{8} )*[0-9a-f]{8}|end", line)]

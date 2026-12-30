@@ -79,3 +79,11 @@ behind_break:
 	wsr.epc6	a3
 	jx	a2
 1:
+	movi	a2, 0
+	wsr.intenable	a2
+	wsr.cpenable	a2
+	rsync
+	case	82			/* the registers of the FPU that is off */
+	wur.fcr	a3
+	case	83
+	rur.fsr	a2

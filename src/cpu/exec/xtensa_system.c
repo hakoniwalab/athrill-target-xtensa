@@ -17,6 +17,8 @@ typedef enum {
 } SpecialRegister;
 
 #define UR_THREADPTR 231
+#define UR_FCR 232
+#define UR_FSR 233
 
 #define SOFTWARE_INTERRUPTS 0x20000080U	/* the only ones that a program sets and clears */
 #define CONFIGID0 0xc2f0fffeU		/* of the ESP32-S3: core-isa.h of ESP-IDF */
@@ -242,26 +244,50 @@ XTENSA_EXECUTE(XSR)
 	return err;
 }
 
-static Std_ReturnType no_user_register(TargetCoreType *core, const XtensaInstruction *instruction)
+/* The user register: err becomes an exception, or a stop when the simulator does not have it. */
+static uint32 *user_register(TargetCoreType *core, const XtensaInstruction *instruction, Std_ReturnType *err)
 {
-	return xtensa_fault(core, "this simulator does not have the user register yet", UNSIGNED_VALUE(1));
+	uint32 *place = NULL;
+
+	switch (VALUE(1)) {
+	case UR_THREADPTR:
+		return &core->reg.threadptr;
+	case UR_FCR:
+		place = &core->reg.fcr;
+		break;
+	case UR_FSR:
+		place = &core->reg.fsr;
+		break;
+	default:
+		*err = xtensa_fault(core, "this simulator does not have the user register yet", UNSIGNED_VALUE(1));
+		return NULL;
+	}
+	if ((core->reg.cpenable & XTENSA_CPENABLE_FPU) == 0U) {
+		*err = xtensa_exception(core, XTENSA_CAUSE_COPROCESSOR0);
+		return NULL;
+	}
+	return place;
 }
 
 /* rur at, number */
 XTENSA_EXECUTE(RUR)
 {
-	if (VALUE(1) != UR_THREADPTR) {
-		return no_user_register(core, instruction);
+	Std_ReturnType err = STD_E_OK;
+	const uint32 *place = user_register(core, instruction, &err);
+
+	if (place != NULL) {
+		AR(0) = *place;
 	}
-	AR(0) = core->reg.threadptr;
-	return STD_E_OK;
+	return err;
 }
 
 XTENSA_EXECUTE(WUR)
 {
-	if (VALUE(1) != UR_THREADPTR) {
-		return no_user_register(core, instruction);
+	Std_ReturnType err = STD_E_OK;
+	uint32 *place = user_register(core, instruction, &err);
+
+	if (place != NULL) {
+		*place = AR(0);
 	}
-	core->reg.threadptr = AR(0);
-	return STD_E_OK;
+	return err;
 }

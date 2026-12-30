@@ -14,6 +14,10 @@ No public document was found that says it.
 | `l32ai`, `s32ri`, `s32c1i` at an address that is not a multiple of 4 | they work. `core-isa.h` says that ordinary loads and stores do (`XCHAL_UNALIGNED_LOAD_HW`), but not whether these do; `corebits.h` has an exception for it (cause 9), which never happens here |
 | Clocks | one for each instruction, also for one that ends in an exception; none for one that finds a window overflow, for entering an interrupt, and for the wait behind `rsync` and the like. CCOUNT has a written value at the clock of the `wsr` |
 | When an interrupt comes | before the instruction behind the one that made it possible |
+| FPU: the estimates of `div0.s`, `recip0.s`, `sqrt0.s`, `rsqrt0.s` | 7 bits, by the first 7 bits of the fraction (the roots: 6). They are the reciprocal in the middle of each range, except two that are 1 higher |
+| FPU: `nexp01.s`, `mkdadj.s`, `mksadj.s`, `addexp.s`, `addexpm.s`, `divn.s`, `const.s` | what they do was worked out from what esp-emu answers. `src/cpu/exec/xtensa_fpu.c` describes it. The results of the library's division and roots do not depend on these steps being the same as on the chip: they are the right ones of IEEE 754 |
+| FPU: which NaN a result has | of two operands the second; `madd.s`, `msub.s`: the number to add first, then the second factor. Always quiet. A new one is 0x7fc00000 |
+| FPU: an integer from a NaN, or from a number that does not fit | 0; the nearest that fits |
 
 ## Not as esp-emu does it
 
@@ -34,6 +38,12 @@ No public document was found that says it.
 | PS after a reset | 0x1f: interrupt level 15 and EXCM | 0x0f | no document; a program sets PS before it needs it |
 | Low 10 bits of VECBASE | read as zero | kept | `core-isa.h`: the vectors take 0x400 bytes, so a base is aligned to that |
 | `s32nb` | a store like `s32i` | an illegal instruction | the assembler for the ESP32-S3 has it |
+
+| FPU: rounding | as FCR says, in `add.s`, `sub.s`, `mul.s`, `madd.s`, `msub.s`, `float.s`, `ufloat.s`, `divn.s` | always to nearest | newlib's `sys/fenv.h` for Xtensa has the four modes and their numbers |
+| FPU: `maddn.s` | rounds to nearest, whatever FCR says, and raises no flag | rounds to nearest | no document. It is in the sequences of the library only, and with this their results are right in all four modes, with the right flags |
+| FPU: flags in FSR | as IEEE 754 has them; for a division and a root those of the whole operation, made by `divn.s`, `mkdadj.s` and `mksadj.s`. A result is tiny when it is so before rounding | none | `sys/fenv.h` has the places of the flags, no document has which instruction raises which. The bits of FCR that enable exceptions have no effect: no document was found about such an exception |
+| `rur`, `wur` of FCR and FSR while CPENABLE has the FPU off * | exception 32 | they work | `tie.h` has both among the registers of coprocessor 0 |
+| `divn.s` with operands that no sequence makes: a sum of exactly 0, or one from about 2 to the power of 384 on | 0; infinity | a small number; 0 | arithmetic |
 
 ## Not here
 

@@ -32,6 +32,10 @@ typedef struct { uint32 code; } OpDecodedCodeType;
 #define XTENSA_LEVEL_NUM 8U		/* interrupt levels; index 0 is not used */
 #define XTENSA_TIMER_NUM 3U
 
+#define XTENSA_CPENABLE_FPU 0x1U		/* coprocessor 0 */
+#define XTENSA_FR_NUM 16U
+#define XTENSA_FCR_ROUNDING 0x3U	/* to nearest, to 0, up, down */
+
 #define XTENSA_PAGE_SIZE 4096U
 #define XTENSA_PAGE_MASK (XTENSA_PAGE_SIZE - 1U)
 #define XTENSA_DECODE_DIRECTORY_SIZE 1024U
@@ -103,6 +107,9 @@ typedef struct {
 	uint32 debugcause;
 	uint32 misc[4];
 	uint32 threadptr;
+	uint32 fr[XTENSA_FR_NUM];	/* single precision, as bits */
+	uint32 fcr;
+	uint32 fsr;
 } CpuRegisterType;
 
 typedef struct TargetCoreTypeTag {
