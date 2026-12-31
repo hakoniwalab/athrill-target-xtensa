@@ -46,19 +46,26 @@ class HakoTest(unittest.TestCase):
             command = hako.configure_command(self.context(name))
             self.assertNotIn("CMAKE_TOOLCHAIN_FILE", "\n".join(command))
             self.assertIn(f"-DATHRILL_DEVICE_YAML_SOURCE_DIR={self.root.parent / 'libyaml'}", command)
-            self.assertIn("-DATHRILL_ENABLE_MULTI_INSTANCE=ON", command)
+            for option in ("ATHRILL_ENABLE_MULTI_INSTANCE", "ATHRILL_ENABLE_JIT", "ATHRILL_ENABLE_POLL_FAST_FORWARD", "ATHRILL_DEVICE_ENABLE_TICK_SKIP"):
+                self.assertIn(f"-D{option}=ON", command)
+        self.assertIn("-DATHRILL_ENABLE_JIT=OFF", hako.configure_command(self.context("windows")))
 
-    def test_smoke_asks_for_the_output_and_the_clock_limit(self) -> None:
+    def test_smoke_asks_for_the_output_the_clock_limit_and_the_fast_settings(self) -> None:
         expected = BOARD.read_text(encoding="utf-8")
-        output = f"{expected}EXIT for timeout({hako.SMOKE_CLOCKS}).\n"
-        self.assertIsNone(hako.smoke_problem(output, expected, 1))
-        self.assertIsNotNone(hako.smoke_problem(output, expected, 0))
-        self.assertIsNotNone(hako.smoke_problem(output.replace("calls of the other core: 200", "calls of the other core: 199"), expected, 1))
-        self.assertIsNotNone(hako.smoke_problem(output.replace("EXIT", ""), expected, 1))
+        output = f"{expected}EXIT for timeout({hako.SMOKE_CLOCKS}).\ndevice tick skipping on\nPOLL FAST FORWARD loops=0 clocks=0\nXTENSA JIT: 9 blocks, 31 native,\n"
+        self.assertIsNone(hako.smoke_problem(output, expected, 1, True))
+        self.assertIsNotNone(hako.smoke_problem(output, expected, 0, True))
+        self.assertIsNotNone(hako.smoke_problem(output.replace("calls of the other core: 200", "calls of the other core: 199"), expected, 1, True))
+        self.assertIsNotNone(hako.smoke_problem(output.replace("EXIT", ""), expected, 1, True))
+        self.assertIsNotNone(hako.smoke_problem(output.replace("skipping on", "skipping off"), expected, 1, True))
+        self.assertIsNotNone(hako.smoke_problem(output.replace("POLL", ""), expected, 1, True))
+        self.assertIsNotNone(hako.smoke_problem(output.replace("31 native", "0 native"), expected, 1, True))
+        self.assertIsNone(hako.smoke_problem(output.replace("31 native", "0 native"), expected, 1, False))
 
     def test_receipt_names_the_sources_and_the_toolchain(self) -> None:
         text = hako.write_receipt(self.context("windows"), self.root / "prefix").read_text(encoding="utf-8")
         for line in ("  id: athrill-target-xtensa", "  toolchain: zig", "  target_esp32s3: true", "  multi_instance: true",
+                     "  jit: false", "  poll_fast_forward: true", "  tick_skip: true", "  sljit_commit: ",
                      "  libyaml_commit: ", '  - path: "bin/athrill3-esp32s3.exe"'):
             self.assertIn(line, text)
 

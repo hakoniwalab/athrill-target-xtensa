@@ -8,6 +8,7 @@ import argparse
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -27,11 +28,12 @@ SIBLINGS = {
     "athrill": "cmake/AthrillCore.cmake",
     "athrill_device": "cmake/zig-windows.cmake",
     "libyaml": "include/yaml.h",
+    "sljit": "sljit_src/sljitLir.c",
 }
 DEFAULT_CONFIG: dict[str, Any] = {
     "version": 1,
     "build": {"type": "Release", "dir": ".hako/build", "parallel": 0},
-    "features": {"multi_instance": True},
+    "features": {"multi_instance": True, "jit": True},
     "validation": {"tests": True},
     "paths": {f"{name}_root": "../" + name.replace("_", "-") for name in SIBLINGS},
 }
@@ -155,7 +157,7 @@ def resolve_config(raw: Mapping[str, Any]) -> dict[str, Any]:
     parallel = cfg["build"]["parallel"]
     if not isinstance(parallel, int) or isinstance(parallel, bool) or parallel < 0:
         raise ConfigError("build.parallel must be a non-negative integer")
-    for section, key in (("features", "multi_instance"), ("validation", "tests")):
+    for section, key in (("features", "multi_instance"), ("features", "jit"), ("validation", "tests")):
         if not isinstance(cfg[section][key], bool):
             raise ConfigError(f"{section}.{key} must be true or false")
     for key, value in cfg["paths"].items():
@@ -206,6 +208,9 @@ class BuildContext:
 def create_context(manifest: Path, repo_root: Path, dry_run: bool = False) -> BuildContext:
     cfg = resolve_config(load_simple_yaml(manifest))
     platform_name, arch = _host_platform()
+    if platform_name == "windows" and cfg["features"]["jit"]:
+        print("INFO features.jit: off, this target's JIT is not tested on Windows")
+        cfg["features"]["jit"] = False
     return BuildContext(
         repo_root=repo_root,
         manifest=manifest,
@@ -238,6 +243,10 @@ def configure_command(ctx: BuildContext) -> list[str]:
         f"-DATHRILL_SOURCE_DIR={ctx.siblings['athrill']}",
         f"-DATHRILL_DEVICE_DIR={ctx.siblings['athrill_device']}",
         f"-DATHRILL_DEVICE_YAML_SOURCE_DIR={ctx.siblings['libyaml']}",
+        f"-DATHRILL_SLJIT_DIR={ctx.siblings['sljit']}",
+        f"-DATHRILL_ENABLE_JIT={'ON' if ctx.cfg['features']['jit'] else 'OFF'}",
+        "-DATHRILL_ENABLE_POLL_FAST_FORWARD=ON",
+        "-DATHRILL_DEVICE_ENABLE_TICK_SKIP=ON",
         f"-DATHRILL_ENABLE_MULTI_INSTANCE={'ON' if ctx.cfg['features']['multi_instance'] else 'OFF'}",
         f"-DBUILD_TESTING={'ON' if ctx.cfg['validation']['tests'] else 'OFF'}",
     ]
@@ -263,18 +272,25 @@ def test(ctx: BuildContext) -> None:
     _run(ctx, ["ctest", "--test-dir", str(ctx.build_dir), "--output-on-failure"])
 
 
-def smoke_problem(output: str, expected: str, returncode: int) -> str | None:
+def smoke_problem(output: str, expected: str, returncode: int, jit: bool) -> str | None:
     if returncode != 1:
         return f"exit status {returncode}, expected 1 (the clock limit)"
     if [line for line in output.splitlines() if line.startswith("S3 ")] != expected.splitlines():
         return "the program's output differs from test/board/board.expected"
     if f"EXIT for timeout({SMOKE_CLOCKS})." not in output:
         return "no line of the clock limit"
+    if "device tick skipping on" not in output:
+        return "the tick skip is off"
+    if "POLL FAST FORWARD loops=" not in output:
+        return "the fast-forward is off"
+    if jit and not re.search(r"^XTENSA JIT: \d+ blocks, [1-9]\d* native", output, re.MULTILINE):
+        return "the JIT did not run"
     return None
 
 
 def smoke(ctx: BuildContext) -> None:
     board = ctx.repo_root / "test" / "board"
+    jit = ctx.cfg["features"]["jit"]
     executable = ctx.build_dir / f"athrill3{ctx.suffix}"
     config = ctx.build_dir / "smoke-device.txt"
     command = [str(executable), "-c2", "-m", str(board / "memory.txt"), "-d", str(config), "-t", SMOKE_CLOCKS, str(board / "board.elf")]
@@ -284,13 +300,16 @@ def smoke(ctx: BuildContext) -> None:
     if not executable.is_file():
         raise ConfigError(f"built executable not found: {executable}")
     tree = ctx.siblings["athrill_device"] / "boards" / "esp32s3" / "esp32s3.dtb"
-    config.write_text(f"DEVICE_CONFIG_DEVICE_TREE {tree.as_posix()}\nDEVICE_CPU_FREQ 240\n", encoding="utf-8")
+    settings = f"DEVICE_CONFIG_DEVICE_TREE {tree.as_posix()}\nDEVICE_CPU_FREQ 240\nDEVICE_CONFIG_DEVICE_TICK_SKIP 1\nDEVICE_CONFIG_POLL_FAST_FORWARD 1\n"
+    if jit:
+        settings += "DEVICE_CONFIG_XTENSA_JIT 1\nDEVICE_CONFIG_XTENSA_JIT_REPORT 1\n"
+    config.write_text(settings, encoding="utf-8")
     result = subprocess.run(
         command, cwd=ctx.build_dir, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=60
     )
     output = result.stdout + result.stderr
     print(output, end="" if output.endswith("\n") or not output else "\n")
-    problem = smoke_problem(output, (board / "board.expected").read_text(encoding="utf-8"), result.returncode)
+    problem = smoke_problem(output, (board / "board.expected").read_text(encoding="utf-8"), result.returncode, jit)
     if problem:
         raise ConfigError(f"behavioral smoke failed: {problem}")
     print("PASS behavioral smoke")
@@ -356,6 +375,8 @@ def write_receipt(ctx: BuildContext, install_dir: Path) -> Path:
     resolved = Path("share/hakoniwa/receipts/resolved") / f"{COMPONENT_ID}.yaml"
     capabilities = {
         "target_esp32s3": True,
+        "poll_fast_forward": True,
+        "tick_skip": True,
         "usage_smoke": ctx.cfg["validation"]["tests"],
         **ctx.cfg["features"],
         **_revisions(ctx),

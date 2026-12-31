@@ -37,7 +37,7 @@ cmake --build build-machines
 ctest --test-dir build-machines
 ```
 
-`tools/hako.py` drives CMake from Python. It builds for several machines. `build` builds only `athrill3`, `smoke` checks the program of `test/board`, `test` builds and runs the CTest suite, and `install` installs `athrill3-esp32s3`. It takes [libyaml](https://github.com/yaml/libyaml) from a checkout next to this one. On Windows it builds with Zig and Ninja.
+`tools/hako.py` drives CMake from Python. It builds for several machines, with the [JIT](#faster-a-jit), the [fast-forward of waiting loops](#faster-waiting-loops) and the tick skip; each still needs its line in `device_config.txt`. `build` builds only `athrill3`, `smoke` checks the program of `test/board`, `test` builds and runs the CTest suite, and `install` installs `athrill3-esp32s3`. It takes [sljit](https://github.com/zherczeg/sljit) and [libyaml](https://github.com/yaml/libyaml) from checkouts next to this one. On Windows it builds with Zig and Ninja, without the JIT.
 
 ```sh
 python3 tools/hako.py doctor
