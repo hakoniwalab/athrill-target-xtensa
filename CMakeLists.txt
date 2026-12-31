@@ -40,6 +40,9 @@ add_library(athrill_xtensa_config INTERFACE)
 target_compile_definitions(athrill_xtensa_config INTERFACE
     CPUEMU_CLOCK_BUG_FIX SEARCH_REGION_OPTIMIZE DISABLE_BUS_ACCESS_LOG
     OPTIMIZE_USE_ONLY_1CPU MINIMUM_DEVICE_CONFIG DISABLE_DEVICE_VDEV DISABLE_CAN)
+if(ATHRILL_DEVICE_ENABLE_TICK_SKIP)
+  target_compile_definitions(athrill_xtensa_config INTERFACE XTENSA_DEVICE_TICK_SKIP)
+endif()
 target_link_libraries(athrill_xtensa_config INTERFACE Threads::Threads m ${CMAKE_DL_LIBS})
 if(WIN32)
   target_link_libraries(athrill_xtensa_config INTERFACE ws2_32)
@@ -143,6 +146,19 @@ if(BUILD_TESTING)
   if(ATHRILL_ENABLE_MULTI_INSTANCE)
     set_tests_properties(programs PROPERTIES ENVIRONMENT "ATHRILL_TEST_MACHINES=1")
   endif()
+
+  # A setting for what was not built says so.
+  file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/faster.txt" "DEVICE_CONFIG_DEVICE_TREE ${ATHRILL_DEVICE_DIR}/boards/esp32s3/esp32s3.dtb\n"
+    "DEVICE_CPU_FREQ 240\nDEVICE_CONFIG_XTENSA_JIT 1\nDEVICE_CONFIG_DEVICE_TICK_SKIP 1\n")
+  foreach(setting ATHRILL_ENABLE_JIT ATHRILL_DEVICE_ENABLE_TICK_SKIP)
+    add_test(NAME not-built-${setting} COMMAND athrill3 -c1 -m "${CMAKE_CURRENT_SOURCE_DIR}/test/board/memory.txt"
+      -d "${CMAKE_CURRENT_BINARY_DIR}/faster.txt" -t 1000 "${CMAKE_CURRENT_SOURCE_DIR}/test/board/board.elf")
+    if(${setting})
+      set_tests_properties(not-built-${setting} PROPERTIES FAIL_REGULAR_EXPRESSION "built without -D${setting}=ON" PASS_REGULAR_EXPRESSION "EXIT for timeout")
+    else()
+      set_tests_properties(not-built-${setting} PROPERTIES PASS_REGULAR_EXPRESSION "built without -D${setting}=ON")
+    endif()
+  endforeach()
 
   add_test(NAME batches COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/test_batches.py"
     $<TARGET_FILE:athrill3> "${ATHRILL_DEVICE_DIR}/boards/esp32s3/esp32s3.dtb")

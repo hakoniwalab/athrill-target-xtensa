@@ -82,6 +82,7 @@ void xtensa_board_build(XtensaDeviceState *device)
 		.target_compatible_count = sizeof(own_parts) / sizeof(own_parts[0]),
 		.maximum_dtb_size = MAX_DTB_SIZE,
 	};
+	AthrillDeviceHostValue tick_skip = { .key = ATHRILL_DEVICE_TICK_SKIP_HOST_VALUE };
 	char *path;
 	int plugin_count;
 
@@ -94,6 +95,10 @@ void xtensa_board_build(XtensaDeviceState *device)
 		return;
 	}
 	options.dtb_path = path;
+	if (xtensa_host_ops.host_value(device, tick_skip.key, &tick_skip.value) == 0) {
+		options.host_values = &tick_skip;
+		options.host_value_count = 1U;
+	}
 	options.plugin_count = (uint32)plugin_count;
 	device->has_plugins = plugin_count != 0;
 	if (athrill_device_build(&options, &xtensa_host_ops, device, &device->runtime) != 0) {

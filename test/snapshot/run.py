@@ -107,7 +107,8 @@ class Sweep:
                                 TEST / f"{program}.elf", image], check=True)
                 tree += f"DEVICE_CONFIG_FLASH_main {image.as_posix()}\n"
             jit = "DEVICE_CONFIG_XTENSA_JIT 1\n" if interpreter else ""
-            config.write_text(f"{tree}DEVICE_CPU_FREQ {frequency}\nDEBUG_FUNC_ENABLE_SKIP_CLOCK {skip}\n{jit}")
+            config.write_text(f"{tree}DEVICE_CPU_FREQ {frequency}\nDEBUG_FUNC_ENABLE_SKIP_CLOCK {skip}\n"
+                              f"DEVICE_CONFIG_DEVICE_TICK_SKIP {skip}\n{jit}")
             self.configs.append(config)
 
     def run(self, name, saves, restore=None, executable=None):

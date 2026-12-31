@@ -27,10 +27,10 @@ jobs:
           - name: machines
             options: -DCMAKE_BUILD_TYPE=Release -DATHRILL_ENABLE_MULTI_INSTANCE=ON
           # The JIT is not built for Windows.
-          - {os: ubuntu-24.04, name: jit, options: -DCMAKE_BUILD_TYPE=Release -DATHRILL_ENABLE_JIT=ON}
-          - {os: macos-15, name: jit, options: -DCMAKE_BUILD_TYPE=Release -DATHRILL_ENABLE_JIT=ON}
-          - {os: ubuntu-24.04, name: jit-machines, options: -DCMAKE_BUILD_TYPE=Release -DATHRILL_ENABLE_JIT=ON -DATHRILL_ENABLE_MULTI_INSTANCE=ON}
-          - {os: macos-15, name: jit-machines, options: -DCMAKE_BUILD_TYPE=Release -DATHRILL_ENABLE_JIT=ON -DATHRILL_ENABLE_MULTI_INSTANCE=ON}
+          - {os: ubuntu-24.04, name: jit, options: -DCMAKE_BUILD_TYPE=Release -DATHRILL_ENABLE_JIT=ON -DATHRILL_DEVICE_ENABLE_TICK_SKIP=ON}
+          - {os: macos-15, name: jit, options: -DCMAKE_BUILD_TYPE=Release -DATHRILL_ENABLE_JIT=ON -DATHRILL_DEVICE_ENABLE_TICK_SKIP=ON}
+          - {os: ubuntu-24.04, name: jit-machines, options: -DCMAKE_BUILD_TYPE=Release -DATHRILL_ENABLE_JIT=ON -DATHRILL_DEVICE_ENABLE_TICK_SKIP=ON -DATHRILL_ENABLE_MULTI_INSTANCE=ON}
+          - {os: macos-15, name: jit-machines, options: -DCMAKE_BUILD_TYPE=Release -DATHRILL_ENABLE_JIT=ON -DATHRILL_DEVICE_ENABLE_TICK_SKIP=ON -DATHRILL_ENABLE_MULTI_INSTANCE=ON}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults:

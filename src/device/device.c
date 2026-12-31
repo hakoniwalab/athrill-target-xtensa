@@ -127,6 +127,18 @@ static void print_instructions(void)
 }
 
 /* DEVICE_CONFIG_XTENSA_INSTRUCTIONS 1 */
+#if !defined(ATHRILL_ENABLE_JIT) || !defined(XTENSA_DEVICE_TICK_SKIP)
+/* The run goes on, but slower than the user expects. */
+static void warn_not_built(const char *setting, const char *option)
+{
+	uint32 value = 0U;
+
+	if (cpuemu_get_devcfg_value(setting, &value) == STD_E_OK && value == 1U) {
+		fprintf(xtensa_diagnostics(), "WARNING: %s has no effect: this athrill3 was built without -D%s=ON\n", setting, option);
+	}
+}
+#endif
+
 static void count_instructions(XtensaDeviceState *device)
 {
 	uint32 on = 0U;
@@ -203,6 +215,11 @@ void device_init(CpuType *cpu, DeviceClockType *clock)
 	count_instructions(device);
 #ifdef ATHRILL_ENABLE_JIT
 	xtensa_jit_init(device);
+#else
+	warn_not_built("DEVICE_CONFIG_XTENSA_JIT", "ATHRILL_ENABLE_JIT");
+#endif
+#ifndef XTENSA_DEVICE_TICK_SKIP
+	warn_not_built(ATHRILL_DEVICE_TICK_SKIP_HOST_VALUE, "ATHRILL_DEVICE_ENABLE_TICK_SKIP");
 #endif
 	if (!esp32s3_share_memory(device)) {
 		xtensa_device_fail(device);

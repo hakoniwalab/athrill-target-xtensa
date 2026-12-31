@@ -843,6 +843,7 @@ void xtensa_jit_init(XtensaDeviceState *device)
 	}
 	jit = calloc(1U, sizeof(*jit));
 	if (jit == NULL) {
+		fprintf(xtensa_diagnostics(), "WARNING: no memory for the JIT: the run goes on without it\n");
 		return;
 	}
 	jit->domain = athrill_jit_state_create();
@@ -851,6 +852,7 @@ void xtensa_jit_init(XtensaDeviceState *device)
 		athrill_jit_cache_destroy(jit->cache);
 		athrill_jit_state_destroy(jit->domain);
 		free(jit);
+		fprintf(xtensa_diagnostics(), "WARNING: the JIT did not start: the run goes on without it\n");
 		return;
 	}
 	jit->after = XTENSA_JIT_TRANSLATE_AFTER;

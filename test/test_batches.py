@@ -42,12 +42,13 @@ def main():
                     expected = run(athrill, board, program, cores, 1, 0, pathlib.Path(name))
                 for batch, skip in ((1, 1), (7, 0), (1024, 0), (1024, 1)):
                     args = (athrill, board, program, cores, batch, skip, pathlib.Path(name))
-                    modes = [""]
+                    ticks = "DEVICE_CONFIG_DEVICE_TICK_SKIP 1\n"  # only a warning if it is not built
+                    modes = ["", ticks]
                     if jit:
                         # Match the schedule too, since the two cores can see each other's writes late.
                         expected = run(*args)
                         enabled = "DEVICE_CONFIG_XTENSA_JIT 1\n"
-                        modes = [enabled + "DEVICE_CONFIG_XTENSA_JIT_AFTER 0\n", enabled]
+                        modes = [enabled + "DEVICE_CONFIG_XTENSA_JIT_AFTER 0\n", enabled, enabled + ticks]
                     for mode in modes:
                         count += 1
                         if run(*args, mode) != expected:
