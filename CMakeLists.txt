@@ -146,6 +146,22 @@ if(BUILD_TESTING)
     add_test(NAME boot COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/test_boot.py"
       $<TARGET_FILE:athrill3> "${ATHRILL_DEVICE_DIR}/boards/esp32s3/esp32s3.dtb" "${XTENSA_ESP32S3_ROM}"
       ${XTENSA_ATOMVM_FLASH})
+    if(XTENSA_ATOMVM_FLASH)
+      set(wifi "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/wifi/wifi.py" $<TARGET_FILE:athrill3>
+        "${ATHRILL_DEVICE_DIR}/boards/esp32s3/esp32s3-wifi.dtb" "${XTENSA_ESP32S3_ROM}" "${XTENSA_ATOMVM_FLASH}")
+      add_test(NAME wifi COMMAND ${wifi} run)
+      set_tests_properties(wifi PROPERTIES TIMEOUT 600 PROCESSORS 3)  # three simulators
+      foreach(name other-name password)
+        add_test(NAME wifi-${name} COMMAND ${wifi} ${name})
+        set_tests_properties(wifi-${name} PROPERTIES TIMEOUT 600)
+      endforeach()
+      if(ATHRILL_ENABLE_MULTI_INSTANCE)
+        foreach(part RANGE 7)  # two of the sixteen moments in each
+          add_test(NAME snapshot-wifi-${part} COMMAND ${wifi} snapshot-${part})
+          set_tests_properties(snapshot-wifi-${part} PROPERTIES TIMEOUT 600)
+        endforeach()
+      endif()
+    endif()
   endif()
 
   if(ATHRILL_ENABLE_MULTI_INSTANCE)

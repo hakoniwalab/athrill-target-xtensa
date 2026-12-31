@@ -12,11 +12,6 @@ on:
 permissions:
   contents: read
 
-env:
-  ATHRILL_COMMIT: b1678343f4df50413e1b7fc47d341d3b483231a5
-  ATHRILL_DEVICE_COMMIT: 5749ce4946abac3ce4d0f5665479c559a34f939a
-  LIBYAML_COMMIT: 1ebd83d894d4fc476a23977e85a2164c28aadf6b
-
 jobs:
   ctest:
     name: ${{ matrix.os }}, ${{ matrix.name }}
@@ -48,9 +43,10 @@ jobs:
             git -C "$1" fetch -q --depth 1 "https://github.com/$2/$1.git" "$3"
             git -C "$1" checkout -q --detach FETCH_HEAD
           }
-          get athrill toppers "$ATHRILL_COMMIT"
-          get athrill-device hakoniwalab "$ATHRILL_DEVICE_COMMIT"
-          get libyaml yaml "$LIBYAML_COMMIT"
+          version() { awk -v name="$1" '$1 == name { print $2 }' athrill-target-xtensa/versions.txt; }
+          get athrill toppers "$(version athrill)"
+          get athrill-device hakoniwalab "$(version athrill-device)"
+          get libyaml yaml "$(version libyaml)"
       # On Windows the compiler is Zig, with the toolchain file of athrill-device.
       - name: Zig and Ninja
         if: runner.os == 'Windows'
@@ -65,3 +61,5 @@ jobs:
           cmake --build build --parallel 4
       - name: Test
         run: ctest --test-dir build --output-on-failure
+      - name: The build tool's tests
+        run: $(command -v python3 || command -v python) athrill-target-xtensa/tools/test_hako.py

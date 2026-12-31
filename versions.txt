@@ -1,0 +1,4 @@
+# The commits that were tested together. The README points to this file, and the CI reads it.
+athrill 77c6f4d916a3936e9312ab19950c7c0688dd72df
+athrill-device b9633423090f198d874c15086c31d69a210a4fc6
+libyaml 1ebd83d894d4fc476a23977e85a2164c28aadf6b

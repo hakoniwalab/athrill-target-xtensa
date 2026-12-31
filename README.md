@@ -6,9 +6,9 @@ The Xtensa target of [Athrill](https://github.com/toppers/athrill). Its first ch
 
 | | |
 |---|---|
-| Works | the integer instructions with the register window, loops, booleans and MAC16; exceptions, the interrupt levels, the timers of the core and `waiti`; the single-precision FPU; two cores; with a board of athrill-device the UARTs, the system timer, the timer groups, GPIO, I2C, SPI2, SPI3, LEDC, ADC and DMA, the interrupt matrix and the start of core 1; the clock that the program selects for the CPU; [snapshots](docs/snapshot.md); the start from the mask ROM, the flash with its window at two addresses, and resets of the chip and of each core by the program and the watchdogs |
+| Works | the integer instructions with the register window, loops, booleans and MAC16; exceptions, the interrupt levels, the timers of the core and `waiti`; the single-precision FPU; two cores; with a board of athrill-device the UARTs, the system timer, the timer groups, GPIO, I2C, SPI2, SPI3, LEDC, ADC and DMA, Wi-Fi without a password, the interrupt matrix and the start of core 1; the clock that the program selects for the CPU; [snapshots](docs/snapshot.md); the start from the mask ROM, the flash with its window at two addresses, and resets of the chip and of each core by the program and the watchdogs |
 | Decoded, but not executed | the 128-bit instructions of the ESP32-S3 (PIE). The simulator stops with the name of the instruction |
-| Not there | the other peripherals, the external RAM, the cache, the radio. Only a build for several machines takes characters typed on the console |
+| Not there | the other peripherals, the external RAM, the cache, Bluetooth, and Wi-Fi with a password. Only a build for several machines takes characters typed on the console |
 | Not compared | with a real chip. The instructions were compared with Espressif's esp-emu, see [below](#how-the-instructions-are-checked) |
 
 The goal is to run that image together with a robot in a simulation, and to save and restore both at any moment.
@@ -21,7 +21,7 @@ ESP32 and Espressif are trademarks of Espressif Systems, Xtensa is a trademark o
 
 ## Build and test
 
-It needs CMake, a C and C++ compiler, Python 3, and next to this checkout [Athrill](https://github.com/toppers/athrill) (or `-DATHRILL_SOURCE_DIR=<folder>`) and [athrill-device](https://github.com/hakoniwalab/athrill-device) with its `boards/esp32s3` (or `-DATHRILL_DEVICE_DIR=<folder>`).
+It needs CMake, a C and C++ compiler, Python 3, and next to this checkout [Athrill](https://github.com/toppers/athrill) (or `-DATHRILL_SOURCE_DIR=<folder>`) and [athrill-device](https://github.com/hakoniwalab/athrill-device) with its `boards/esp32s3` (or `-DATHRILL_DEVICE_DIR=<folder>`), at the commits in [versions.txt](versions.txt), which were tested together. CMake finds libyaml through `pkg-config`: install both, with `brew install pkgconf libyaml` or `apt install pkg-config libyaml-dev`.
 
 ```sh
 cmake -S . -B build
@@ -37,9 +37,17 @@ cmake --build build-machines
 ctest --test-dir build-machines
 ```
 
-On Windows the compiler is [Zig](https://ziglang.org), with Ninja and the toolchain file of athrill-device: [the CI](.github/workflows/ctest.yml) has the commands.
+`tools/hako.py` drives CMake from Python. It builds for several machines. `build` builds only `athrill3`, `smoke` checks the program of `test/board`, `test` builds and runs the CTest suite, and `install` installs `athrill3-esp32s3`. It takes [libyaml](https://github.com/yaml/libyaml) from a checkout next to this one. On Windows it builds with Zig and Ninja.
 
-Use the `master` branch of Athrill. The tests ran with its commit `b1678343` (2026-12-30).
+```sh
+python3 tools/hako.py doctor
+python3 tools/hako.py build
+python3 tools/hako.py smoke
+python3 tools/hako.py test
+python3 tools/hako.py --install-dir ../install install
+```
+
+On Windows the compiler is [Zig](https://ziglang.org), with Ninja and the toolchain file of athrill-device: [the CI](.github/workflows/ctest.yml) has the commands.
 
 ## The board
 
@@ -54,6 +62,8 @@ DEBUG_FUNC_ENABLE_SKIP_CLOCK 1
 ```sh
 build/athrill3 -c2 -m test/board/memory.txt -d device_config.txt -t 60000000 test/board/board.elf
 ```
+
+`-t` is a limit in clocks: the run ends there with exit status 1.
 
 `DEVICE_CPU_FREQ` is the clock of the simulation, also for `-t`. The CPU starts at 20 MHz, as the chip does, and has at most `DEVICE_CPU_FREQ`; the program selects its clock. Core 1 waits until core 0 starts it. What there is: [boards/esp32s3](https://github.com/hakoniwalab/athrill-device/tree/main/boards/esp32s3). Without a Devicetree both cores start together, and the only device is a console at the address of UART0.
 
@@ -113,9 +123,21 @@ Warnings about calibration come from the eFuses, which are empty here. For volta
 
 Several machines, or this one alone, can be saved in the middle of the start and go on from there: [snapshots](docs/snapshot.md).
 
+### Wi-Fi
+
+**This Wi-Fi has no password, by design. Give your program an empty one**, and it joins:
+
+```erlang
+network:start([{sta, [{ssid, <<"myssid">>}, {psk, <<>>}]}])
+```
+
+Keep the empty `psk`: AtomVM v0.6.6 crashes at the start of Wi-Fi if it is missing. If a program still has a password, it does not join, and the simulator says so.
+
+With `boards/esp32s3/esp32s3-wifi.dtb` instead of `esp32s3.dtb` the chip has Wi-Fi, and an access point `myssid` is near. A small computer behind it gives an address and returns what it gets on port 7 of UDP and TCP. All of it is in the simulation, so each run is the same. `test/wifi/wifi.erl` is an example. A cable to the host, and what is known about the radio: [ESP32-S3 board](https://github.com/hakoniwalab/athrill-device/tree/main/boards/esp32s3#wi-fi).
+
 ### As a test
 
-Give CMake `-DXTENSA_ESP32S3_ROM=<esp32s3_rev0_rom.elf>` to have the start from the ROM as a test, and `-DXTENSA_ATOMVM_FLASH=<flash.bin>` for AtomVM.
+Give CMake `-DXTENSA_ESP32S3_ROM=<esp32s3_rev0_rom.elf>` to have the start from the ROM as a test, and `-DXTENSA_ATOMVM_FLASH=<flash.bin>` for AtomVM, also with Wi-Fi.
 
 ## The decoder
 
