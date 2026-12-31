@@ -126,6 +126,7 @@ typedef struct TargetCoreTypeTag {
 	std_bool is_halt;	/* until an interrupt; also while the core is stopped */
 	std_bool is_stopped;	/* from outside the core */
 	std_bool was_halt;	/* before it was stopped */
+	std_bool stop_is_new;	/* it has had no turn since it was stopped from outside */
 	const char *fault;	/* why the simulator stopped the core; NULL: running */
 	uint32 fault_address;
 	/* The rest follows from the state above and from memory: a snapshot leaves it out. */

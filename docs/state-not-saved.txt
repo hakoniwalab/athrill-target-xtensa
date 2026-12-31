@@ -13,6 +13,7 @@ xtensa_state.c TargetCoreType.code_page host pointer, found again
 xtensa_state.c TargetCoreType.decode_pages decoded again from memory
 device.c XtensaDeviceState.failed a failed device refuses a save
 device.c XtensaDeviceState.print_instructions setting
+device.c XtensaDeviceState.jit host code and counters, rebuilt after a restore
 device.c XtensaDeviceState.machine host binding
 device.c XtensaDeviceState.machine_index given by the host
 device.c XtensaDeviceState.runtime the board: target_device_state
@@ -20,6 +21,7 @@ device.c XtensaDeviceState.destroy_registered host exit handler
 device.c XtensaDeviceState.has_plugins setting
 device.c XtensaDeviceState.stalled told again by the RTC controller's model
 device.c XtensaDeviceState.cpu_clock its members are visited one by one
+device.c XtensaDeviceState.order_limit set for each turn of a core
 device.c XtensaDeviceState.windows made at startup
 device.c XtensaDeviceState.numeric_values settings
 device.c XtensaDeviceState.numeric_value_count settings

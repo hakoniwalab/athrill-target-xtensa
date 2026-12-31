@@ -14,6 +14,12 @@
  */
 extern const XtensaExecutor xtensa_executors[XTENSA_INSTRUCTION_NUM];
 
+#ifdef ATHRILL_ENABLE_JIT
+#define XTENSA_SR_SAR 3
+#define XTENSA_SR_CCOUNT 234
+void xtensa_report_stop(const TargetCoreType *core, const XtensaDecodedInstruction *entry);
+#endif
+
 /* EXCCAUSE */
 #define XTENSA_CAUSE_ILLEGAL 0U
 #define XTENSA_CAUSE_SYSCALL 1U
@@ -31,6 +37,7 @@ extern const XtensaExecutor xtensa_executors[XTENSA_INSTRUCTION_NUM];
  * exception. An executor returns the result of these: XTENSA_E_EXCEPTION.
  */
 #define XTENSA_E_EXCEPTION 100
+#define XTENSA_E_ORDER 101	/* nothing was done: the other core has to come first (xtensa_batch.c) */
 Std_ReturnType xtensa_exception(TargetCoreType *core, uint32 cause);
 Std_ReturnType xtensa_address_exception(TargetCoreType *core, uint32 cause, uint32 address);
 

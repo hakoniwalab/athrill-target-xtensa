@@ -34,6 +34,7 @@ typedef struct {
 typedef struct TargetDeviceState {
 	std_bool failed;		/* the devices could not be made: the core asks for it */
 	std_bool print_instructions;
+	struct XtensaJitState *jit;
 	void *machine;
 	char machine_index[12];
 	/* The board of the Devicetree; NULL: there is none */
@@ -47,6 +48,7 @@ typedef struct TargetDeviceState {
 	std_bool reset_core[ATHRILL_ESP32S3_CORES];
 	std_bool stalled[ATHRILL_ESP32S3_CORES];	/* by the RTC controller */
 	XtensaCpuClock cpu_clock;
+	uint64 order_limit;		/* no access to a device after this clock: another core comes first */
 	RegisterWindow windows[MAX_REGISTER_WINDOWS];
 	NumericHostValue numeric_values[MAX_HOST_VALUES];
 	uint32 numeric_value_count;

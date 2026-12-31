@@ -7,6 +7,9 @@
 #include "cpuemu_ops.h"
 #include "std_cpu_ops.h"
 #include "xtensa_exec.h"
+#ifdef ATHRILL_ENABLE_JIT
+#include "xtensa_jit.h"
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -43,6 +46,9 @@ void xtensa_cpu_destroy(void)
 	CpuType *cpu = &virtual_cpu;
 	uint32 i;
 
+#ifdef ATHRILL_ENABLE_JIT
+	xtensa_jit_destroy(&cpu->target_state.device);
+#endif
 	for (i = 0U; i < cpu->core_id_num; i++) {
 		xtensa_forget_code(&cpu->cores[i].core);
 	}
@@ -91,7 +97,12 @@ void xtensa_reset(TargetCoreType *core, uint64 clock)
 	xtensa_update_timers(core);
 }
 
-static void report_stop(const TargetCoreType *core, const XtensaDecodedInstruction *entry)
+#ifdef ATHRILL_ENABLE_JIT
+#define report_stop xtensa_report_stop
+#else
+static
+#endif
+void report_stop(const TargetCoreType *core, const XtensaDecodedInstruction *entry)
 {
 	uint32 id = entry->instruction.id;
 	const char *name = (id < XTENSA_INSTRUCTION_NUM) ? xtensa_instructions[id].name : "?";
@@ -136,10 +147,16 @@ static Std_ReturnType execute_one(CpuCoreType *cpu_core)
 	if (err == STD_E_OK) {
 		core->instructions++;
 	}
+	else if (err == XTENSA_E_ORDER) {
+		return err;
+	}
 	else if (err != XTENSA_E_EXCEPTION) {
 		report_stop(core, entry);
 		return err;
 	}
+#ifdef ATHRILL_ENABLE_JIT
+	xtensa_jit_interpreted(core, err == STD_E_OK ? &entry->instruction : NULL);
+#endif
 	core->reg.pc = core->next_pc;
 	cpu_core->elaps++;
 	return STD_E_OK;

@@ -4,6 +4,7 @@
  */
 #include "esp32s3.h"
 #include "cpu.h"
+#include "cpuemu_ops.h"
 #include "target_host.h"
 #include "xtensa_exec.h"
 
@@ -34,6 +35,12 @@ static void update_stop(XtensaDeviceState *device, uint32 core)
 	}
 }
 
+/* The cores may be ahead of it (src/cpu/exec/xtensa_batch.c). */
+static uint64 present_cycle(const XtensaDeviceState *device)
+{
+	return xtensa_cpu_clock_cycles(&device->cpu_clock, cpuemu_get_clock());
+}
+
 static void update_core1(XtensaDeviceState *device, AthrillEsp32s3Core1Mode before)
 {
 	AthrillEsp32s3Core1Mode mode = athrill_esp32s3_core1_mode(&device->core1);
@@ -44,10 +51,18 @@ static void update_core1(XtensaDeviceState *device, AthrillEsp32s3Core1Mode befo
 	}
 	core = &virtual_cpu.cores[1].core;
 	if (before == ATHRILL_ESP32S3_CORE1_RESET) {
-		xtensa_reset(core, virtual_cpu.cores[0].core.clock);
+		xtensa_reset(core, present_cycle(device));
 		update_lines(device);
 	}
 	update_stop(device, 1U);
+}
+
+/* The devices have a tick before the cores have their cycle of this clock. */
+static uint64 cycle_before(const XtensaDeviceState *device)
+{
+	uint64 clock = cpuemu_get_clock();
+
+	return xtensa_cpu_clock_cycles(&device->cpu_clock, (clock > device->cpu_clock.clock) ? (clock - 1U) : clock);
 }
 
 static uint32 matrix_window(uint64 address, uint32 *offset)
@@ -131,7 +146,7 @@ void esp32s3_reset(XtensaDeviceState *device)
 void esp32s3_reset_core(XtensaDeviceState *device, uint32 core)
 {
 	if (core < virtual_cpu.core_id_num) {
-		xtensa_reset(&virtual_cpu.cores[core].core, virtual_cpu.cores[0].core.clock);
+		xtensa_reset(&virtual_cpu.cores[core].core, cycle_before(device));
 		update_lines(device);
 		update_stop(device, core);
 	}

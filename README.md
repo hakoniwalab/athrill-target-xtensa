@@ -71,6 +71,36 @@ build/athrill3 -c2 -m test/board/memory.txt -d device_config.txt -t 60000000 tes
 
 In a build for several machines, `athrill3 --test` can type on UART0 and wait for what the program prints. `test/test_programs.py` has an example (`TYPED`).
 
+### Two cores and time
+
+Athrill runs up to 1,024 instructions of a core before it looks at the devices again. The devices, the timers and the interrupts have the same clocks as with one look in every clock. Only two things are different while both cores run: what one core writes to memory may reach the other one up to 1,024 clocks late, and the numbers of clocks in a wait for the other core change a little. Every run is the same as the one before.
+
+`DEBUG_FUNC_MAX_BATCH_CLOCKS 1` in `device_config.txt` has one look in every clock, and one instruction of each core in turn. It takes about twice as long.
+
+This is new since v0.1.0, and with it the form of a [snapshot](docs/snapshot.md): one of v0.1.0 is refused. Save it again with this version.
+
+### Faster: a JIT
+
+The JIT is a build option and off by default. It turns the program into code of the host with [sljit](https://github.com/zherczeg/sljit), which it needs next to `athrill`, at the commit in [versions.txt](versions.txt).
+
+```sh
+cmake -S . -B build-jit -DATHRILL_ENABLE_JIT=ON -DATHRILL_DEVICE_ENABLE_TICK_SKIP=ON
+cmake --build build-jit
+```
+
+Switch it on in `device_config.txt`, for each machine that uses it:
+
+```text
+DEVICE_CONFIG_XTENSA_JIT 1
+DEVICE_CONFIG_DEVICE_TICK_SKIP 1
+```
+
+The second line, with its own build option, works without the JIT too: devices that wait for nothing are not asked in every step.
+
+The console, the clocks, the interrupts and the snapshots are the same as without the JIT. A snapshot does not say whether the JIT was on. The tests compare both: `jit-diff` after each short run of instructions, `batches-jit` with whole programs, `snapshot-jit-*` with saved files.
+
+Calculations, branches, loops, calls with the register window, and loads and stores of memory are translated. The other instructions, such as most of the floating point and all accesses to devices, run in C as before. Code is translated when it has been reached 16 times (`DEVICE_CONFIG_XTENSA_JIT_AFTER`). `DEVICE_CONFIG_XTENSA_JIT_REPORT 1` prints at the end how much ran where. The JIT is tested on macOS and Linux, not on Windows.
+
 ## The mask ROM and the flash
 
 The ROM is Espressif's and not part of this repository. `esp32s3_rev0_rom.elf` is in [esp-rom-elfs](https://github.com/espressif/esp-rom-elfs/releases); its data has to be moved to where the ROM has it:

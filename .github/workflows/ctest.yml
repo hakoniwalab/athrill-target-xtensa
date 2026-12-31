@@ -26,6 +26,11 @@ jobs:
           # several machines in one process
           - name: machines
             options: -DCMAKE_BUILD_TYPE=Release -DATHRILL_ENABLE_MULTI_INSTANCE=ON
+          # The JIT is not built for Windows.
+          - {os: ubuntu-24.04, name: jit, options: -DCMAKE_BUILD_TYPE=Release -DATHRILL_ENABLE_JIT=ON -DATHRILL_DEVICE_ENABLE_TICK_SKIP=ON}
+          - {os: macos-15, name: jit, options: -DCMAKE_BUILD_TYPE=Release -DATHRILL_ENABLE_JIT=ON -DATHRILL_DEVICE_ENABLE_TICK_SKIP=ON}
+          - {os: ubuntu-24.04, name: jit-machines, options: -DCMAKE_BUILD_TYPE=Release -DATHRILL_ENABLE_JIT=ON -DATHRILL_DEVICE_ENABLE_TICK_SKIP=ON -DATHRILL_ENABLE_MULTI_INSTANCE=ON}
+          - {os: macos-15, name: jit-machines, options: -DCMAKE_BUILD_TYPE=Release -DATHRILL_ENABLE_JIT=ON -DATHRILL_DEVICE_ENABLE_TICK_SKIP=ON -DATHRILL_ENABLE_MULTI_INSTANCE=ON}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults:
@@ -36,7 +41,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: athrill-target-xtensa
-      - name: Athrill, athrill-device and libyaml
+      - name: Athrill, athrill-device, sljit and libyaml
         run: |
           get() {
             git init -q "$1"
@@ -46,6 +51,7 @@ jobs:
           version() { awk -v name="$1" '$1 == name { print $2 }' athrill-target-xtensa/versions.txt; }
           get athrill toppers "$(version athrill)"
           get athrill-device hakoniwalab "$(version athrill-device)"
+          get sljit zherczeg "$(version sljit)"
           get libyaml yaml "$(version libyaml)"
       # On Windows the compiler is Zig, with the toolchain file of athrill-device.
       - name: Zig and Ninja

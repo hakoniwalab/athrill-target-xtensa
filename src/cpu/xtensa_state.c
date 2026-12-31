@@ -112,6 +112,7 @@ void xtensa_core_state(TargetCoreType *core, const AthrillStateIo *io)
 	ATHRILL_STATE_BOOL(io, core, is_halt);
 	ATHRILL_STATE_BOOL(io, core, is_stopped);
 	ATHRILL_STATE_BOOL(io, core, was_halt);
+	ATHRILL_STATE_BOOL(io, core, stop_is_new);
 }
 
 void xtensa_core_loaded(TargetCoreType *core, uint32 lines)

@@ -58,7 +58,10 @@ std_bool xtensa_cpu_clock_advance(XtensaCpuClock *cpu, uint64 clock)
 	uint64 begun = 0U;
 
 	cpu->clock = clock;
-	if (clocks == 1U) {
+	if (cpu->period == 0U) {
+		begun = clocks;
+	}
+	else if (clocks == 1U) {
 		cpu->part += cpu->step;
 		if (cpu->part >= cpu->period) {
 			cpu->part -= cpu->period;
