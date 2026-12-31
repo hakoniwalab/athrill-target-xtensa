@@ -10,16 +10,23 @@
 #define BASE 0x40378000U
 #define ALIAS 0x3fc88000U
 #define MMIO 0x60000000U
-#define SIZE (2U * XTENSA_PAGE_SIZE)
+#define RAISING (MMIO + 0x10U)	/* a read raises interrupt line 0, and does not end the batch */
+#define ROM 0x40000000U
+#define OVERLAP 0x50000000U
+#define SIZE (3U * XTENSA_PAGE_SIZE)
+#define DATA (BASE + XTENSA_PAGE_SIZE)
 #define START (BASE + 0x401U)
 #define SPIN 0xffff06U
 #define NOP 0xf03dU
 
 static uint8 storage[SIZE + 1U];
+static uint8 rom[XTENSA_PAGE_SIZE];
 static uint8 *const ram = storage + 1U;
 static MpuAddressRegionType regions[] = {
 	{ .type = GLOBAL_MEMORY, .start = BASE, .size = SIZE, .data = storage + 1U },
 	{ .type = GLOBAL_MEMORY, .start = ALIAS, .size = SIZE, .data = storage + 1U },
+	{ .type = READONLY_MEMORY, .start = ROM, .size = sizeof(rom), .data = rom },
+	{ .type = GLOBAL_MEMORY, .start = OVERLAP, .size = XTENSA_PAGE_SIZE, .data = storage + XTENSA_PAGE_SIZE - 3U },
 };
 
 #ifdef ATHRILL_ENABLE_MULTI_INSTANCE
@@ -125,25 +132,34 @@ void athrill_idle_spin_halt_after_execute(CoreIdType id, AthrillAddrType pc)
 Std_ReturnType mpu_get_memory_window(CoreIdType id, AthrillAddrType addr, AthrillAddrType *start,
 	AthrillAddrType *size, uint8 **data, std_bool *writable)
 {
+	uint32 i;
+
 	(void)id;
-	*start = addr - ALIAS < SIZE ? ALIAS : BASE;
-	*size = SIZE;
-	*data = ram;
-	*writable = TRUE;
-	return addr - *start < SIZE ? STD_E_OK : STD_E_NOENT;
+	for (i = 0U; i < sizeof(regions) / sizeof(regions[0]); i++) {
+		const MpuAddressRegionType *region = &regions[i];
+
+		if (addr - region->start < region->size) {
+			*start = region->start;
+			*size = region->size;
+			*data = region->data;
+			*writable = region->type == GLOBAL_MEMORY;
+			return STD_E_OK;
+		}
+	}
+	return STD_E_NOENT;
 }
 
 Std_ReturnType mpu_get_host_memory(CoreIdType id, AthrillAddrType addr, AthrillAddrType size,
 	std_bool write, uint8 **data)
 {
-	uint32 start = addr - ALIAS < SIZE ? ALIAS : BASE;
+	AthrillAddrType start, length;
+	std_bool writable;
 
-	(void)id;
-	(void)write;
-	if (addr - start >= SIZE || size > SIZE - (addr - start)) {
+	if (mpu_get_memory_window(id, addr, &start, &length, data, &writable) != STD_E_OK
+		|| (write && !writable) || size > length - (addr - start)) {
 		return STD_E_NOENT;
 	}
-	*data = ram + (addr - start);
+	*data += addr - start;
 	return STD_E_OK;
 }
 
@@ -166,8 +182,11 @@ Std_ReturnType mpu_put_data##bits(CoreIdType id, AthrillAddrType addr, type valu
 } \
 Std_ReturnType mpu_get_data##bits(CoreIdType id, AthrillAddrType addr, type *value) \
 { \
-	(void)id; \
 	*value = (type)cpuemu_get_clock(); \
+	if (addr == RAISING) { \
+		xtensa_set_lines(&virtual_cpu.cores[id].core, 1U); \
+		return STD_E_OK; \
+	} \
 	return mmio(addr, *value); \
 }
 
@@ -197,6 +216,10 @@ static uint32 word_for(uint32 id, uint32 pc, XtensaInstruction *insn)
 	for (attempt = 0U; attempt < 10000U; attempt++) {
 		uint32 word = (random_word() & ~info->mask) | info->match;
 
+		if (id == XTENSA_L32R) {
+			/* Keep the literal in the first page, behind the instruction. */
+			word |= 0xff0000U;
+		}
 		if (xtensa_decode(word, pc, insn) && insn->id == id && xtensa_jit_native(insn)) {
 			return word;
 		}
@@ -241,7 +264,7 @@ typedef struct {
 	uint64 executed;
 	uint64 mmio_clock;
 	uint32 mmio_value;
-	uint32 next_pc;
+	uint32 fault_address;
 	uint32 window_free;
 	std_bool halt;
 	std_bool stopped;
@@ -257,7 +280,7 @@ static void run(Result *result, CoreIdType id, uint64 budget, uint64 limit)
 	CpuCoreType *cpu_core = &virtual_cpu.cores[id];
 	TargetCoreType *core = &cpu_core->core;
 
-	clock_now = 0U;
+	clock_now = core->clock;
 	device_clock = 0U;
 	device_value = 0U;
 	cpu_core->elaps = 0U;
@@ -273,7 +296,7 @@ static void run(Result *result, CoreIdType id, uint64 budget, uint64 limit)
 	result->event_clock = core->event_clock;
 	result->mmio_clock = device_clock;
 	result->mmio_value = device_value;
-	result->next_pc = core->next_pc;
+	result->fault_address = core->fault_address;
 	result->window_free = core->window_free;
 	result->halt = core->is_halt;
 	result->stopped = core->is_stopped;
@@ -299,10 +322,10 @@ static void compare(TargetCoreType *core, uint32 budget, uint64 limit)
 	run(&expected, id, budget, limit);
 	xtensa_forget_code(core);
 	*core = before;
+	/* Undo the interpreter's writes before the JIT sees the machine.
+	 * Keep the old blocks so the guest store itself must invalidate them. */
+	memcpy(ram, program, SIZE);
 	device->jit = jit;
-	if (memcmp(program, ram, SIZE) != 0) {
-		check(esp32s3_device_write(ALIAS, program, SIZE), "restore RAM");
-	}
 	run(&actual, id, budget, limit);
 	if (memcmp(&expected, &actual, sizeof(actual)) != 0) {
 		XtensaInstruction instruction;
@@ -321,6 +344,28 @@ static void compare(TargetCoreType *core, uint32 budget, uint64 limit)
 		}
 		check(FALSE, "batch differs");
 	}
+}
+
+static void set_address(TargetCoreType *core, const XtensaInstruction *insn, uint32 address)
+{
+	uint32 id = insn->id;
+	uint32 *base = xtensa_ar(core, insn->operand[1]);
+	uint32 offset = insn->operand[2];
+
+	core->reg.cpenable = XTENSA_CPENABLE_FPU;
+	if (id == XTENSA_LSIP || id == XTENSA_SSIP || id == XTENSA_LSXP || id == XTENSA_SSXP) {
+		offset = 0U;
+	}
+	else if (id == XTENSA_LSX || id == XTENSA_SSX) {
+		uint32 *index = xtensa_ar(core, insn->operand[2]);
+
+		if (index == base) {
+			*base = address / 2U;
+			return;
+		}
+		offset = *index;
+	}
+	*base = address - offset;
 }
 
 static void single_instructions(void)
@@ -349,6 +394,12 @@ static void single_instructions(void)
 			}
 			put(put(pc, word), SPIN);
 			initial(core, pc, n);
+			if (xtensa_jit_memory(id) && id != XTENSA_L32R) {
+				if (xtensa_operand_layouts[xtensa_instructions[id].first_operand].kind == XTENSA_OPERAND_FPR) {
+					core->reg.fr[insn.operand[0]] = random_word();
+				}
+				set_address(core, &insn, DATA + 0x400U + n);
+			}
 			if (id == XTENSA_QUOS || id == XTENSA_REMS || id == XTENSA_QUOU || id == XTENSA_REMU) {
 				uint32 *divisor = xtensa_ar(core, insn.operand[2]);
 
@@ -382,7 +433,7 @@ static void random_programs(void)
 		XtensaInstruction insn = { .id = n, .operand = { 0, XTENSA_SR_SAR } };
 		const XtensaInstructionInfo *info = &xtensa_instructions[n];
 
-		if (xtensa_jit_native(&insn) && !xtensa_jit_ends(&insn)
+		if (xtensa_jit_native(&insn) && !xtensa_jit_ends(&insn) && !xtensa_jit_memory(n)
 			&& (info->operand_count == 0U ||
 				xtensa_operand_layouts[info->first_operand + info->operand_count - 1U].kind != XTENSA_OPERAND_BRTARGET)) {
 			ids[count++] = n;
@@ -571,6 +622,118 @@ static void links(void)
 	compare(core, 100U, UINT64_MAX);
 }
 
+/* One access in a block that can run with a budget of one. Check the
+ * path as well as the result, since a correct C call can hide a miss. */
+static void check_access(CoreIdType id, uint32 word, uint32 address, std_bool enabled, std_bool hit)
+{
+	XtensaDeviceState *device = &virtual_cpu.target_state.device;
+	TargetCoreType *core = &virtual_cpu.cores[id].core;
+	XtensaInstruction insn;
+	uint64 before;
+
+	check(xtensa_decode(word, START, &insn), "access encoding");
+	put(put(START, word), SPIN);
+	initial(core, START, 0U);
+	set_address(core, &insn, address);
+	core->reg.cpenable = enabled ? XTENSA_CPENABLE_FPU : 0U;
+	core->reg.fr[insn.operand[0]] = 0xffedcba9U;
+	if (insn.operand[0] != insn.operand[1]) {
+		*xtensa_ar(core, insn.operand[0]) = 0x89abcdefU;
+	}
+	before = xtensa_jit_native_count(device, insn.id);
+	compare(core, 1U, UINT64_MAX);
+	check(xtensa_jit_native_count(device, insn.id) == before + hit, "unexpected memory path");
+}
+
+static void alignments(void)
+{
+	/* a2, a1, 0. The second page and its successor are both data. */
+	static const struct {
+		uint32 word;
+		uint32 size;
+	} ops[] = {
+		{ 0x000122U, 1U }, { 0x004122U, 1U },
+		{ 0x001122U, 2U }, { 0x009122U, 2U }, { 0x005122U, 2U },
+		{ 0x002122U, 4U }, { 0x006122U, 4U },
+		{ 0x0128U, 4U }, { 0x0129U, 4U },
+	};
+	uint32 end = DATA + XTENSA_PAGE_SIZE;
+	uint32 i;
+
+	xtensa_jit_clear(&virtual_cpu.target_state.device);
+	memset(ram + XTENSA_PAGE_SIZE, 0x9a, 2U * XTENSA_PAGE_SIZE);
+	for (i = 0U; i < sizeof(ops) / sizeof(ops[0]); i++) {
+		uint32 word = ops[i].word;
+		uint32 size = ops[i].size;
+		uint32 offset;
+
+		check_access(0U, word, DATA, TRUE, i != 0U && i != 1U);
+		for (offset = 0U; offset < 4U; offset++) {
+			check_access(1U, word, DATA + 32U + offset, TRUE, TRUE);
+			check_access(0U, word, end - 4U + offset, TRUE, offset + size <= 4U);
+		}
+	}
+	/* The destination takes the place of the base, even on the first miss. */
+	xtensa_jit_clear(&virtual_cpu.target_state.device);
+	check_access(0U, 0x012112U, DATA + 1U, TRUE, FALSE);
+	check_access(1U, 0x012112U, DATA + 3U, TRUE, TRUE);
+	check_access(0U, 0x006112U, DATA + 1U, TRUE, FALSE);
+	check_access(1U, 0x006112U, DATA + 3U, TRUE, TRUE);
+	xtensa_jit_clear(&virtual_cpu.target_state.device);
+	check_access(0U, 0x012112U, DATA + 1U, TRUE, FALSE);
+	check_access(0U, 0x006112U, DATA + 1U, TRUE, FALSE);
+	/* S32C1I, L32E and S32E still call their executors with warm tables. */
+	check_access(0U, 0x00e122U, DATA, TRUE, FALSE);
+	check_access(0U, 0x092100U, DATA, TRUE, FALSE);
+	check_access(0U, 0x492100U, DATA, TRUE, FALSE);
+	/* Four bytes of this view belong to the code page. */
+	check_access(0U, 0x006122U, OVERLAP + 8U, TRUE, FALSE);
+	check_access(0U, 0x006122U, OVERLAP + 8U, TRUE, FALSE);
+}
+
+static void faults(void)
+{
+	TargetCoreType *core = &virtual_cpu.cores[0].core;
+	uint32 address = 0x123U;
+
+	rom[1] = 0x7bU;
+	check_access(0U, 0x002122U, ROM + 1U, TRUE, FALSE);
+	check_access(0U, 0x002122U, ROM + 1U, TRUE, TRUE);
+	check_access(0U, 0x006122U, ROM + 1U, TRUE, FALSE);
+	check(core->fault_address == ROM + 1U && rom[1] == 0x7bU, "ROM write");
+	check_access(0U, 0x002122U, address, TRUE, FALSE);
+	check(core->reg.exccause == XTENSA_CAUSE_LOAD_PROHIBITED && core->reg.excvaddr == address
+		&& core->reg.epc[1] == START, "load exception");
+	check_access(0U, 0x006122U, address, TRUE, FALSE);
+	check(core->reg.exccause == XTENSA_CAUSE_STORE_PROHIBITED && core->reg.excvaddr == address
+		&& core->reg.epc[1] == START, "store exception");
+	check_access(0U, 0x002122U, MMIO, TRUE, FALSE);
+	check(device_clock == 1U && *xtensa_ar(core, 2) == 1U, "device read");
+	check_access(0U, 0x006122U, MMIO, TRUE, FALSE);
+	check(device_clock == 1U && device_value == 0x89abcdefU, "device write");
+}
+
+static void fpu_accesses(void)
+{
+	TargetCoreType *core = &virtual_cpu.cores[0].core;
+	uint32 address = DATA + 13U;
+	/* Post-increment by an immediate or by the base register itself. */
+	static const uint32 ops[] = { 0x018123U, 0x01c123U, 0x182110U, 0x582110U };
+	uint32 i;
+
+	xtensa_jit_clear(&virtual_cpu.target_state.device);
+	for (i = 0U; i < sizeof(ops) / sizeof(ops[0]); i++) {
+		check_access(0U, ops[i], address, TRUE, i >= 2U);
+		check_access(0U, ops[i], address, TRUE, TRUE);
+		check(*xtensa_ar(core, 1) == address + (i < 2U ? 4U : address), "FPU address update");
+		check_access(0U, ops[i], address, FALSE, FALSE);
+		check(core->reg.exccause == XTENSA_CAUSE_COPROCESSOR0 && *xtensa_ar(core, 1) == address
+			&& core->reg.fr[2] == 0xffedcba9U, "disabled FPU");
+		check_access(0U, ops[i], 0x123U, TRUE, FALSE);
+		check(*xtensa_ar(core, 1) == 0x123U && core->reg.fr[2] == 0xffedcba9U, "faulting FPU access");
+	}
+}
+
 static void writes(void)
 {
 	TargetCoreType *core = &virtual_cpu.cores[0].core;
@@ -590,6 +753,126 @@ static void writes(void)
 	*xtensa_ar(core, 1) = ALIAS + 0x900U;
 	*xtensa_ar(core, 3) = START;
 	compare(core, 100U, UINT64_MAX);
+}
+
+static void store_code(CoreIdType id, uint32 address, uint32 word, std_bool hit)
+{
+	XtensaDeviceState *device = &virtual_cpu.target_state.device;
+	TargetCoreType *core = &virtual_cpu.cores[id].core;
+	uint64 before = xtensa_jit_native_count(device, XTENSA_S32I);
+
+	put(put(START, 0x006102U), SPIN);
+	initial(core, START, 0U);
+	*xtensa_ar(core, 1) = address;
+	*xtensa_ar(core, 0) = word;
+	compare(core, 1U, UINT64_MAX);
+	if (xtensa_jit_native_count(device, XTENSA_S32I) != before + hit) {
+		fprintf(stderr, "core %u store to %x, expected hit %u\n", (uint32)id, address, (uint32)hit);
+		check(FALSE, "code page write");
+	}
+}
+
+static void run_code(CoreIdType id, uint32 pc, uint32 increment)
+{
+	TargetCoreType *core = &virtual_cpu.cores[id].core;
+
+	initial(core, pc, 0U);
+	*xtensa_ar(core, 2) = 0U;
+	compare(core, 1U, UINT64_MAX);
+	check(*xtensa_ar(core, 2) == increment, "changed instruction");
+}
+
+static void code_pages(void)
+{
+	XtensaDeviceState *device = &virtual_cpu.target_state.device;
+	TargetCoreType *core = &virtual_cpu.cores[0].core;
+	uint32 pc = DATA + 0x200U;
+	uint32 alias = ALIAS + pc - BASE;
+	uint32 word = 0x03c222U;
+	uint32 id;
+
+	put(pc + 3U, SPIN);
+	for (id = 0U; id < 2U; id++) {
+		/* Fill the data view before the first translation of the code view.
+		 * Change an earlier block on this core, then on the other core. */
+		xtensa_jit_clear(device);
+		store_code(0U, alias, 0x0601c222U, FALSE);
+		store_code(1U, alias, 0x0601c222U, TRUE);
+		run_code(id, pc, 1U);
+		store_code(0U, alias, 0x0602c222U, FALSE);
+		run_code(id, pc, 2U);
+		check(esp32s3_device_write(alias, &word, 3U), "device changes code");
+		run_code(id, pc, 3U);
+		/* Once the last block is gone the page can be written directly again. */
+		store_code(0U, pc, 0x0601c222U, FALSE);
+		store_code(0U, pc, 0x0601c222U, FALSE);
+		store_code(0U, pc, 0x0601c222U, TRUE);
+	}
+	/* A mark alone protects the page, even through the other view. */
+	xtensa_jit_clear(device);
+	store_code(0U, alias, 0x0601c222U, FALSE);
+	store_code(1U, alias, 0x0601c222U, TRUE);
+	initial(core, START, 0U);
+	core->reg.lend = pc;
+	*xtensa_ar(core, 1) = alias;
+	*xtensa_ar(core, 0) = 0x0601c222U;
+	compare(core, 1U, UINT64_MAX);
+	store_code(1U, alias, 0x0602c222U, FALSE);
+	store_code(1U, pc, 0x0601c222U, FALSE);
+}
+
+static void literals(void)
+{
+	TargetCoreType *core = &virtual_cpu.cores[0].core;
+	uint32 literal = BASE + 0x3fcU;
+	uint32 value = 0x12345678U;
+
+	/* l32r a2, literal. A guest store changes the word outside the block. */
+	put(put(START, 0xfffe21U), SPIN);
+	check(esp32s3_device_write(literal, &value, 4U), "literal");
+	initial(core, START, 0U);
+	compare(core, 1U, UINT64_MAX);
+	check(*xtensa_ar(core, 2) == value, "first literal");
+	put(put(START + 16U, 0x006102U), SPIN);
+	initial(core, START + 16U, 0U);
+	*xtensa_ar(core, 1) = ALIAS + literal - BASE;
+	*xtensa_ar(core, 0) = ~value;
+	compare(core, 1U, UINT64_MAX);
+	initial(core, START, 0U);
+	compare(core, 1U, UINT64_MAX);
+	check(*xtensa_ar(core, 2) == ~value, "changed literal");
+	/* An unmapped target in the chip's address range stops the simulator. */
+	put(START, 0x000021U);
+	initial(core, START, 0U);
+	compare(core, 1U, UINT64_MAX);
+	check(core->fault != NULL && core->fault_address == BASE - 0x40000U + 0x404U, "unmapped literal");
+}
+
+static void turns(void)
+{
+	XtensaDeviceState *device = &virtual_cpu.target_state.device;
+	uint32 pc = put(START, 0x002122U);
+	uint32 i;
+
+	/* Both cores increment the same word with the same linked blocks. */
+	pc = put(pc, 0x01c222U);
+	pc = put(pc, 0x006122U);
+	put(pc, 0x0003a0U);
+	xtensa_jit_clear(device);
+	memset(ram + XTENSA_PAGE_SIZE, 0, 4U);
+	for (i = 0U; i < 2U; i++) {
+		TargetCoreType *core = &virtual_cpu.cores[i].core;
+
+		initial(core, START, 0U);
+		*xtensa_ar(core, 1) = DATA;
+		*xtensa_ar(core, 3) = START;
+	}
+	for (i = 0U; i < 32U; i++) {
+		TargetCoreType *core = &virtual_cpu.cores[i & 1U].core;
+
+		compare(core, 12U, UINT64_MAX);
+		check(*xtensa_ar(core, 2) == (i + 1U) * 3U, "alternating cores");
+	}
 }
 
 static void mixed(void)
@@ -637,12 +920,33 @@ static void warmup(void)
 	}
 }
 
+/* The interrupt comes before the next instruction, not at the end of the block or of the blocks behind it. */
+static void read_raises(void)
+{
+	TargetCoreType *core = &virtual_cpu.cores[0].core;
+	uint32 pc;
+	uint32 i;
+
+	put(BASE + 0x300U, SPIN);	/* the vector */
+	pc = put(START, 0x0128U);	/* l32i.n a2, a1, 0 */
+	for (i = 0U; i < 10U; i++) {
+		pc = put(pc, NOP);
+	}
+	put(pc, SPIN);
+	initial(core, START, 0U);
+	core->reg.intenable = 1U;
+	xtensa_update_interrupts(core);
+	*xtensa_ar(core, 1) = RAISING;
+	compare(core, 30U, UINT64_MAX);
+	check(core->reg.epc[1] == START + 2U, "interrupt behind the read");
+}
+
 int main(void)
 {
 	XtensaDeviceState *device = &virtual_cpu.target_state.device;
 
 	mpu_address_map.dynamic_map = regions;
-	mpu_address_map.dynamic_map_num = 2U;
+	mpu_address_map.dynamic_map_num = sizeof(regions) / sizeof(regions[0]);
 	virtual_cpu.core_id_num = CPU_CONFIG_CORE_NUM;
 	cpu_init();
 	virtual_cpu.halt.spin_halt = TRUE;
@@ -654,7 +958,14 @@ int main(void)
 	loops();
 	boundaries();
 	links();
+	alignments();
+	faults();
+	fpu_accesses();
 	writes();
+	read_raises();
+	code_pages();
+	literals();
+	turns();
 	mixed();
 	warmup();
 	printf("%u batches matched\n", cases);

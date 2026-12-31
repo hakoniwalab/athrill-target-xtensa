@@ -77,6 +77,8 @@ Athrill runs up to 1,024 instructions of a core before it looks at the devices a
 
 `DEBUG_FUNC_MAX_BATCH_CLOCKS 1` in `device_config.txt` has one look in every clock, and one instruction of each core in turn. It takes about twice as long.
 
+This is new since v0.1.0, and with it the form of a [snapshot](docs/snapshot.md): one of v0.1.0 is refused. Save it again with this version.
+
 ## The mask ROM and the flash
 
 The ROM is Espressif's and not part of this repository. `esp32s3_rev0_rom.elf` is in [esp-rom-elfs](https://github.com/espressif/esp-rom-elfs/releases); its data has to be moved to where the ROM has it:

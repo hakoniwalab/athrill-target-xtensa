@@ -3,6 +3,7 @@
  */
 #include "xtensa_jit_emit.h"
 #include "cpuemu_ops.h"
+#include "mpu.h"
 #include "mpu_ops.h"
 #include <stdlib.h>
 #include <string.h>
@@ -11,6 +12,7 @@
 #define CACHE_CAPACITY 65536U
 #define PAGE_BUCKETS 4096U
 #define HOT_BUCKETS 16384U
+#define EMPTY_TAG UINT64_MAX
 
 typedef struct {
 	XtensaDecodedInstruction entry;
@@ -41,6 +43,7 @@ struct Page {
 	Page *next;
 	uint32 address;
 	uint8 *memory;
+	std_bool has_marks;
 	uint8 marks[XTENSA_PAGE_SIZE / 8U];
 	Block *blocks;
 	/* A guest page can straddle two aligned host pages. */
@@ -107,19 +110,119 @@ static Page *page_for(Jit *jit, uint32 address, std_bool create)
 	return page;
 }
 
-static void index_memory(Jit *jit, Page *page, uint8 *memory)
+/* A speculative lookup (e.g. LEND after a reset) must not print an MPU
+ * diagnostic into the console. Only dynamic regions hold RAM and ROM. */
+uint8 *xtensa_jit_host(CoreIdType id, uint32 address, uint32 size)
 {
-	uintptr_t start = (uintptr_t)memory;
+	uint32 i;
+
+	for (i = 0U; i < mpu_address_map.dynamic_map_num; i++) {
+		const MpuAddressRegionType *region = &mpu_address_map.dynamic_map[i];
+		uint8 *memory;
+
+		if (region->size >= size && address - region->start <= region->size - size
+			&& mpu_get_host_memory(id, address, size, FALSE, &memory) == STD_E_OK) {
+			return memory;
+		}
+	}
+	return NULL;
+}
+
+static std_bool index_memory(Jit *jit, Page *page, CoreIdType id)
+{
+	if (page->memory != NULL) {
+		return TRUE;
+	}
+	page->memory = xtensa_jit_host(id, page->address, XTENSA_PAGE_SIZE);
+	if (page->memory == NULL) {
+		return FALSE;
+	}
+	uintptr_t start = (uintptr_t)page->memory;
 	uint32 count = (start & XTENSA_PAGE_MASK) == 0U ? 1U : 2U;
 	uint32 i;
 
-	page->memory = memory;
 	for (i = 0U; i < count; i++) {
 		HostPage **head = &jit->host[bucket(start + i * XTENSA_PAGE_SIZE)];
 
 		page->host[i].page = page;
 		page->host[i].next = *head;
 		*head = &page->host[i];
+	}
+	return TRUE;
+}
+
+static std_bool overlaps(uintptr_t a, uintptr_t b)
+{
+	return a < b + XTENSA_PAGE_SIZE && b < a + XTENSA_PAGE_SIZE;
+}
+
+/* Guest aliases and even differently aligned views can cover the same bytes. */
+static void protect(Jit *jit, const Page *page)
+{
+	uint32 i;
+
+	for (i = 0U; i < XTENSA_JIT_PAGES; i++) {
+		XtensaJitPage *entry = &jit->ctx.write[i];
+
+		if (entry->tag != EMPTY_TAG && overlaps((uintptr_t)page->memory, entry->tag + entry->bias)) {
+			entry->tag = EMPTY_TAG;
+		}
+	}
+}
+
+static std_bool has_code(const Jit *jit, uintptr_t start)
+{
+	uint32 count = (start & XTENSA_PAGE_MASK) == 0U ? 1U : 2U;
+	uint32 i;
+
+	for (i = 0U; i < count; i++) {
+		HostPage *host;
+
+		for (host = jit->host[bucket(start + i * XTENSA_PAGE_SIZE)]; host != NULL; host = host->next) {
+			const Page *page = host->page;
+
+			if ((page->blocks != NULL || page->has_marks) && overlaps(start, (uintptr_t)page->memory)) {
+				return TRUE;
+			}
+		}
+	}
+	return FALSE;
+}
+
+/* The executor supplies the actual address, even when a load replaces its base. */
+void xtensa_jit_fill(const TargetCoreType *core, uint32 address, std_bool write)
+{
+	Jit *jit = virtual_cpu.target_state.device.jit;
+	const XtensaMemoryWindow *window = &core->memory_window;
+	uint32 base = address & ~XTENSA_PAGE_MASK;
+	uint32 index = (base / XTENSA_PAGE_SIZE) % XTENSA_JIT_PAGES;
+	XtensaJitPage *entry;
+	uint8 *memory;
+
+	if (jit == NULL || !jit->running) {
+		return;
+	}
+	if (window->size < XTENSA_PAGE_SIZE || base - window->start > window->size - XTENSA_PAGE_SIZE) {
+		return;
+	}
+	entry = write ? &jit->ctx.write[index] : &jit->ctx.read[index];
+	if (entry->tag == base || mpu_get_host_memory(core->core_id, base, XTENSA_PAGE_SIZE, write, &memory) != STD_E_OK) {
+		return;
+	}
+	if (write && has_code(jit, (uintptr_t)memory)) {
+		return;
+	}
+	entry->bias = (uint64)(uintptr_t)memory - base;
+	entry->tag = base;
+}
+
+static void clear_tables(Jit *jit)
+{
+	uint32 i;
+
+	for (i = 0U; i < XTENSA_JIT_PAGES; i++) {
+		jit->ctx.read[i].tag = EMPTY_TAG;
+		jit->ctx.write[i].tag = EMPTY_TAG;
 	}
 }
 
@@ -190,7 +293,7 @@ void xtensa_jit_written(XtensaDeviceState *device, const uint8 *memory, uint32 s
 			Page *page = host->page;
 			uintptr_t base = (uintptr_t)page->memory;
 
-			if (address < base + XTENSA_PAGE_SIZE && address + XTENSA_PAGE_SIZE > base) {
+			if (overlaps(address, base)) {
 				invalidate(jit, page, start, end);
 			}
 		}
@@ -204,7 +307,7 @@ static std_bool marked(const Page *page, uint32 pc)
 	return (page->marks[offset / 8U] & (1U << (offset % 8U))) != 0U;
 }
 
-static std_bool mark_end(Jit *jit, uint32 pc)
+static std_bool mark_end(Jit *jit, CoreIdType id, uint32 pc)
 {
 	Page *page = page_for(jit, pc & ~XTENSA_PAGE_MASK, TRUE);
 	uint32 offset = pc & XTENSA_PAGE_MASK;
@@ -216,6 +319,10 @@ static std_bool mark_end(Jit *jit, uint32 pc)
 	if (marked(page, pc)) {
 		return TRUE;
 	}
+	if (!page->has_marks && index_memory(jit, page, id) && page->blocks == NULL) {
+		protect(jit, page);
+	}
+	page->has_marks = TRUE;
 	page->marks[offset / 8U] |= 1U << (offset % 8U);
 	for (block = page->blocks; block != NULL; block = block->next) {
 		/* An existing end needs the loop check too. */
@@ -255,6 +362,7 @@ static void clear_blocks(Jit *jit, std_bool forget_marks)
 		}
 	}
 	if (forget_marks) {
+		clear_tables(jit);
 		memset(jit->pages, 0, sizeof(jit->pages));
 		memset(jit->host, 0, sizeof(jit->host));
 		memset(jit->history, 0, sizeof(jit->history));
@@ -289,7 +397,7 @@ static void set_clock(TargetCoreType *core, XtensaJitCtx *ctx, uint64 offset)
 
 enum CallResult { CONTINUE, STOP, TAKEN, REPEAT };
 
-static int execute(void *core_ptr, void *ctx_ptr, const void *arg)
+static int execute(void *ctx_ptr, void *core_ptr, const void *arg)
 {
 	TargetCoreType *core = core_ptr;
 	XtensaJitCtx *ctx = ctx_ptr;
@@ -370,7 +478,8 @@ static void emit_step(XtensaJitEmit *emit, const Step *step, std_bool last)
 	emit->instruction = &step->entry.instruction;
 	emit->following = step->pc + emit->instruction->length;
 	emit->marked = step->marked;
-	emit->zero_divisor = NULL;
+	emit->slow = NULL;
+	emit->miss = NULL;
 	if (!xtensa_jit_emit(emit)) {
 		call(emit, step);
 		if (last && !step->terminal) {
@@ -378,11 +487,19 @@ static void emit_step(XtensaJitEmit *emit, const Step *step, std_bool last)
 		}
 		return;
 	}
-	if (emit->zero_divisor != NULL) {
+	if (emit->slow != NULL || emit->miss != NULL) {
 		AthrillJitLabel *resume = athrill_jit_label_new(b);
 
 		athrill_jit_jump(b, resume);
-		athrill_jit_label_place(b, emit->zero_divisor);
+		if (emit->miss != NULL) {
+			athrill_jit_label_place(b, emit->miss);
+			if (emit->count_native) {
+				athrill_jit_alu(b, ATHRILL_JIT_ADD, JIT_CTX(misses), JIT_CTX(misses), athrill_jit_imm(1));
+			}
+		}
+		if (emit->slow != NULL) {
+			athrill_jit_label_place(b, emit->slow);
+		}
 		call(emit, step);
 		athrill_jit_label_place(b, resume);
 	}
@@ -404,7 +521,7 @@ static AthrillJitCode *compile(Jit *jit, const TargetCoreType *core, const Block
 	/* Every link comes here, including a back edge to this same block. */
 	athrill_jit_alu(b, ATHRILL_JIT_ADD, limit, athrill_jit_done(), athrill_jit_imm(block->length));
 	athrill_jit_exit_if(b, ATHRILL_JIT_GTU, limit, JIT_CTX(budget));
-	athrill_jit_exit_if(b, ATHRILL_JIT_LTU, athrill_jit_core(offsetof(TargetCoreType, window_free), 4U),
+	athrill_jit_exit_if(b, ATHRILL_JIT_LTU, athrill_jit_ctx(offsetof(TargetCoreType, window_free), 4U),
 		athrill_jit_imm(block->window_steps));
 	if (jit->count_native) {
 		athrill_jit_alu(b, ATHRILL_JIT_ADD, JIT_CTX(blocks), JIT_CTX(blocks), athrill_jit_imm(1));
@@ -432,7 +549,7 @@ static std_bool decode_step(Jit *jit, TargetCoreType *core, Page *page, Step *st
 	if (instruction->id == XTENSA_J && (uint32)instruction->operand[0] == pc) {
 		return FALSE;
 	}
-	if (xtensa_jit_loop(instruction->id) && !mark_end(jit, instruction->operand[1])) {
+	if (xtensa_jit_loop(instruction->id) && !mark_end(jit, core->core_id, instruction->operand[1])) {
 		return FALSE;
 	}
 	step->entry = *entry;
@@ -485,16 +602,8 @@ static const AthrillJitCode *translate(Jit *jit, TargetCoreType *core, uint32 ke
 	AthrillJitCode *code;
 	Block *block;
 
-	if (page == NULL) {
+	if (page == NULL || !index_memory(jit, page, core->core_id)) {
 		return NULL;
-	}
-	if (page->memory == NULL) {
-		uint8 *memory;
-
-		if (mpu_get_host_memory(core->core_id, address, XTENSA_PAGE_SIZE, FALSE, &memory) != STD_E_OK) {
-			return NULL;
-		}
-		index_memory(jit, page, memory);
 	}
 	block = build_block(jit, core, page, key);
 	if (block == NULL) {
@@ -511,6 +620,9 @@ static const AthrillJitCode *translate(Jit *jit, TargetCoreType *core, uint32 ke
 	}
 	athrill_jit_cache_insert(jit->cache, block->pc, key, 0U, code);
 	jit->inserts++;
+	if (page->blocks == NULL) {
+		protect(jit, page);
+	}
 	block->next = page->blocks;
 	page->blocks = block;
 	return code;
@@ -583,7 +695,7 @@ static const AthrillJitCode *find(Jit *jit, TargetCoreType *core, uint32 key)
 	const AthrillJitCode *code;
 
 	if (history->lend != core->reg.lend) {
-		if (!mark_end(jit, core->reg.lend)) {
+		if (!mark_end(jit, core->core_id, core->reg.lend)) {
 			return NULL;
 		}
 		history->lend = core->reg.lend;
@@ -625,7 +737,7 @@ Std_ReturnType xtensa_jit_run(CpuType *cpu, CoreIdType id, XtensaCpuClock *time,
 	ctx->slot = 0U;
 	ctx->indirect = 0U;
 	jit->running = TRUE;
-	*done = athrill_jit_code_run(code, core, ctx);
+	*done = athrill_jit_code_run(code, ctx, core);
 	jit->running = FALSE;
 	drop_dirty(jit);
 	if (*done == 0U) {
@@ -665,6 +777,9 @@ static void report(const Jit *jit)
 	fprintf(stream, "XTENSA JIT: %llu blocks, %llu native, %llu C calls, %llu interpreted, %llu drops\n",
 		(unsigned long long)jit->ctx.blocks, (unsigned long long)jit->ctx.native,
 		(unsigned long long)calls, (unsigned long long)jit->interpreted, (unsigned long long)jit->drops);
+	fprintf(stream, "  %llu native loads, %llu native stores, %llu table misses\n",
+		(unsigned long long)jit->ctx.loads, (unsigned long long)jit->ctx.stores,
+		(unsigned long long)jit->ctx.misses);
 	for (i = 0U; i < 10U; i++) {
 		uint32 best = 0U;
 		uint32 id;
@@ -725,6 +840,7 @@ void xtensa_jit_init(XtensaDeviceState *device)
 	}
 	jit->report = cpuemu_get_devcfg_value("DEVICE_CONFIG_XTENSA_JIT_REPORT", &value) == STD_E_OK && value == 1U;
 	jit->count_native = jit->report;
+	clear_tables(jit);
 	device->jit = jit;
 	if (xtensa_is_process()) {
 		(void)atexit(xtensa_cpu_destroy);

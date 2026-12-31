@@ -11,6 +11,7 @@ void xtensa_jit_init(XtensaDeviceState *device);
 void xtensa_jit_destroy(XtensaDeviceState *device);
 void xtensa_jit_clear(XtensaDeviceState *device);
 void xtensa_jit_written(XtensaDeviceState *device, const uint8 *memory, uint32 size);
+void xtensa_jit_fill(const TargetCoreType *core, uint32 address, std_bool write);
 
 /* A zero count with STD_E_OK asks the caller to interpret one instruction. */
 Std_ReturnType xtensa_jit_run(CpuType *cpu, CoreIdType id, XtensaCpuClock *time,

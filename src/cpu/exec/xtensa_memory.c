@@ -70,6 +70,9 @@ Std_ReturnType xtensa_load(TargetCoreType *core, uint32 address, uint32 size, ui
 	*value = 0U;
 	if (memory != NULL) {
 		memcpy(value, memory, size);
+#ifdef ATHRILL_ENABLE_JIT
+		xtensa_jit_fill(core, address, FALSE);
+#endif
 		return STD_E_OK;
 	}
 	if (!in_order()) {
@@ -101,6 +104,7 @@ Std_ReturnType xtensa_store(TargetCoreType *core, uint32 address, uint32 size, u
 		memcpy(memory, &value, size);
 #ifdef ATHRILL_ENABLE_JIT
 		xtensa_jit_written(&virtual_cpu.target_state.device, memory, size);
+		xtensa_jit_fill(core, address, TRUE);
 #endif
 		return STD_E_OK;
 	}
