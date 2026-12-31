@@ -6,6 +6,8 @@
 #include "athrill_jit.h"
 #include <stddef.h>
 
+/* The key of a block: WINDOWBASE, PS.EXCM, and this one. Short blocks fill what is left of a budget, and lead to each other. */
+#define XTENSA_JIT_SHORT 0x20U
 #define XTENSA_JIT_PAGES 64U
 #define XTENSA_JIT_ENTRY_SHIFT 4U
 
@@ -49,6 +51,7 @@ typedef struct {
 	uint32 pc;
 	uint32 following;
 	uint32 key;
+	std_bool first;
 	std_bool marked;
 	std_bool count_native;
 	AthrillJitLabel *slow;

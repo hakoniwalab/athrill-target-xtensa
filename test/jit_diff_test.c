@@ -392,8 +392,21 @@ static void single_instructions(void)
 				n--;
 				continue;
 			}
+			if (id == XTENSA_ENTRY && (uint32)insn.operand[0] >= XTENSA_WINDOW_UNIT) {
+				n--;
+				continue;
+			}
 			put(put(pc, word), SPIN);
 			initial(core, pc, n);
+			if (id == XTENSA_ENTRY || id == XTENSA_RETW || id == XTENSA_RETW_N) {
+				uint32 steps = 1U + n % 3U;
+				uint32 caller = (core->reg.window_base + XTENSA_WINDOW_STEPS - steps) % XTENSA_WINDOW_STEPS;
+
+				core->reg.ps = XTENSA_PS_WOE | (steps << XTENSA_PS_CALLINC_SHIFT);
+				core->reg.window_start |= 1U << caller;
+				*xtensa_ar(core, 0) = (steps << 30) | (random_word() & 0x3fffffffU);
+				xtensa_update_window(core);
+			}
 			if (xtensa_jit_memory(id) && id != XTENSA_L32R) {
 				if (xtensa_operand_layouts[xtensa_instructions[id].first_operand].kind == XTENSA_OPERAND_FPR) {
 					core->reg.fr[insn.operand[0]] = random_word();
@@ -497,6 +510,271 @@ static void loops(void)
 				compare(core, 100U, UINT64_MAX);
 			}
 		}
+	}
+}
+
+static void check_window(TargetCoreType *core, uint32 id, std_bool native)
+{
+	XtensaDeviceState *device = &virtual_cpu.target_state.device;
+	uint64 count = xtensa_jit_native_count(device, id);
+
+	xtensa_update_window(core);
+	compare(core, 1U, UINT64_MAX);
+	if (xtensa_jit_native_count(device, id) != count + native) {
+		fprintf(stderr, "%s expected native %u, pc %08x ps %08x window %u start %08x\n",
+			xtensa_instructions[id].name, native, core->reg.pc, core->reg.ps,
+			core->reg.window_base, core->reg.window_start);
+		check(FALSE, "window instruction path");
+	}
+}
+
+static void window_guards(void)
+{
+	TargetCoreType *core = &virtual_cpu.cores[0].core;
+	uint32 base;
+
+	xtensa_jit_clear(&virtual_cpu.target_state.device);
+	put(START, 0x004136U);	/* entry a1, 32 */
+	put(START + 4U, 0x004436U);	/* illegal frame register */
+	put(put(START + 8U, 0x001120U), SPIN);	/* movsp a1, a2 */
+	for (base = 0U; base < XTENSA_WINDOW_STEPS; base++) {
+		uint32 steps = base % 4U;
+		uint32 ps = XTENSA_PS_WOE | (steps << XTENSA_PS_CALLINC_SHIFT);
+		uint32 caller = (base + XTENSA_WINDOW_STEPS - 1U) % XTENSA_WINDOW_STEPS;
+		uint32 next = (base + 1U) % XTENSA_WINDOW_STEPS;
+
+		initial(core, START, base);
+		core->reg.ps = ps;
+		core->reg.window_start |= 1U << next;
+		check_window(core, XTENSA_ENTRY, steps == 0U);
+		initial(core, START, base);
+		core->reg.ps = ps;
+		check_window(core, XTENSA_ENTRY, TRUE);
+		/* A fallthrough across LEND repeats with the new window. */
+		initial(core, START, base);
+		core->reg.ps = ps;
+		core->reg.lend = START + 3U;
+		core->reg.lcount = 1U;
+		check_window(core, XTENSA_ENTRY, TRUE);
+		check(core->reg.pc == START && core->reg.lcount == 0U, "entry at loop end");
+		initial(core, START, base);
+		core->reg.ps = ps ^ XTENSA_PS_CALLINC;
+		check_window(core, XTENSA_ENTRY, FALSE);
+		initial(core, START, base);
+		core->reg.ps = ps & ~XTENSA_PS_WOE;
+		check_window(core, XTENSA_ENTRY, FALSE);
+		initial(core, START, base);
+		core->reg.ps = ps | XTENSA_PS_EXCM;
+		check_window(core, XTENSA_ENTRY, FALSE);
+		initial(core, START + 4U, base);
+		core->reg.ps = ps;
+		check_window(core, XTENSA_ENTRY, FALSE);
+
+		initial(core, START + 8U, base);
+		core->reg.ps = ps;
+		check_window(core, XTENSA_MOVSP, FALSE);
+		initial(core, START + 8U, base);
+		core->reg.ps = ps;
+		core->reg.window_start |= 1U << caller;
+		check_window(core, XTENSA_MOVSP, TRUE);
+		initial(core, START + 8U, base);
+		core->reg.ps = ps | XTENSA_PS_EXCM;
+		check_window(core, XTENSA_MOVSP, TRUE);
+	}
+}
+
+static void return_guards(void)
+{
+	uint32 base;
+
+	for (base = 0U; base < XTENSA_WINDOW_STEPS; base++) {
+		TargetCoreType *core = &virtual_cpu.cores[base & 1U].core;
+		uint32 id = base & 1U ? XTENSA_RETW_N : XTENSA_RETW;
+		uint32 steps;
+
+		put(START, xtensa_instructions[id].match);
+		for (steps = 0U; steps <= 3U; steps++) {
+			uint32 distance;
+
+			for (distance = 0U; distance <= 3U; distance++) {
+				uint32 caller = (base + XTENSA_WINDOW_STEPS - distance) % XTENSA_WINDOW_STEPS;
+
+				initial(core, START, base);
+				core->reg.ps = XTENSA_PS_WOE;
+				core->reg.window_start |= 1U << caller;
+				*xtensa_ar(core, 0) = (steps << 30) | 0x378401U;
+				check_window(core, id, steps != 0U && steps == distance);
+			}
+		}
+		/* A farther caller with the right size cannot hide a nearer one. */
+		initial(core, START, base);
+		core->reg.ps = XTENSA_PS_WOE;
+		core->reg.window_start |= 1U << ((base + 15U) % 16U);
+		core->reg.window_start |= 1U << ((base + 13U) % 16U);
+		*xtensa_ar(core, 0) = 3U << 30;
+		check_window(core, id, FALSE);
+		initial(core, START, base);
+		core->reg.window_start |= 1U << ((base + 15U) % 16U);
+		*xtensa_ar(core, 0) = 1U << 30;
+		check_window(core, id, FALSE);
+	}
+}
+
+/* The window handlers use negative word offsets from the next stack pointer. */
+static uint32 spill(uint32 pc, std_bool load, uint32 reg, uint32 sp, uint32 words)
+{
+	uint32 op = load ? 0x090000U : 0x490000U;
+
+	return put(pc, op | ((16U - words) << 12) | (sp << 8) | (reg << 4));
+}
+
+static void window_vectors(uint32 steps)
+{
+	uint32 count = steps * XTENSA_WINDOW_UNIT;
+	uint32 vector = BASE + (steps - 1U) * 0x80U;
+	uint32 pc = spill(vector, FALSE, 0U, count + 1U, 4U);
+	uint32 i;
+
+	/* The extra registers go below the caller's saved a0 to a3. */
+	if (count > 4U) {
+		pc = spill(pc, TRUE, 0U, 1U, 3U);
+	}
+	for (i = 1U; i < 4U; i++) {
+		pc = spill(pc, FALSE, i, count + 1U, 4U - i);
+	}
+	for (i = 4U; i < count; i++) {
+		pc = spill(pc, FALSE, i, 0U, count + 4U - i);
+	}
+	put(pc, 0x3400U);	/* rfwo */
+
+	pc = spill(vector + 0x40U, TRUE, 1U, count + 1U, 3U);
+	pc = spill(pc, TRUE, 0U, count + 1U, 4U);
+	if (count > 4U) {
+		pc = spill(pc, TRUE, count - 1U, 1U, 3U);
+	}
+	for (i = 2U; i < 4U; i++) {
+		pc = spill(pc, TRUE, i, count + 1U, 4U - i);
+	}
+	for (i = 4U; i < count; i++) {
+		pc = spill(pc, TRUE, i, count - 1U, count + 4U - i);
+	}
+	put(pc, 0x3500U);	/* rfwu */
+}
+
+static uint32 direct_call(uint32 pc, uint32 target, uint32 steps)
+{
+	uint32 offset = target - (pc & ~3U) - 4U;
+
+	return put(pc, (offset << 4) | (steps << 4) | 5U);
+}
+
+static void deep_calls(void)
+{
+	uint32 steps;
+
+	for (steps = 1U; steps <= 3U; steps++) {
+		uint32 function = BASE + 0x500U;
+		uint32 i;
+
+		window_vectors(steps);
+		put(direct_call(START, function, steps), SPIN);
+		for (i = 0U; i < XTENSA_WINDOW_STEPS; i++) {
+			uint32 pc = put(function, 0x008136U);	/* entry a1, 64 */
+
+			if (i + 1U < XTENSA_WINDOW_STEPS) {
+				pc = direct_call(pc, function + 16U, steps);
+			}
+			put(pc, i & 1U ? 0xf01dU : 0x90U);
+			function += 16U;
+		}
+		for (i = 0U; i < XTENSA_WINDOW_STEPS; i++) {
+			TargetCoreType *core = &virtual_cpu.cores[i & 1U].core;
+			uint32 sp = DATA + 0xf00U;
+			uint32 caller = sp + 64U;
+			uint32 batch;
+
+			initial(core, START, i);
+			core->reg.ps = XTENSA_PS_WOE;
+			*xtensa_ar(core, 1) = sp;
+			check(esp32s3_device_write(sp - 12U, &caller, sizeof(caller)), "caller stack");
+			xtensa_update_window(core);
+			for (batch = 0U; batch < 8U && !core->is_halt; batch++) {
+				compare(core, 100U, UINT64_MAX);
+			}
+			check(core->is_halt && core->reg.pc == START + 3U, "deep calls returned");
+			check(core->reg.epc[1] == BASE + 0x506U, "last underflow");
+			check(core->reg.window_base == i && core->reg.window_start == (1U << i)
+				&& *xtensa_ar(core, 1) == sp, "restored window");
+		}
+	}
+}
+
+static uint32 start_call(TargetCoreType *core, uint32 function, uint32 n)
+{
+	uint32 id = core->core_id;
+	uint32 steps = 1U + (n + id) % 3U;
+	uint32 pc = START + steps * 16U + id * 0x40U;
+
+	initial(core, pc, n + id * 8U);
+	core->reg.ps = XTENSA_PS_WOE;
+	*xtensa_ar(core, 1) = DATA + id * 0x100U;
+	*xtensa_ar(core, 2) = 5U;
+	*xtensa_ar(core, steps * XTENSA_WINDOW_UNIT) = function;
+	xtensa_update_window(core);
+	return pc;
+}
+
+static void shared_function(void)
+{
+	uint32 function = BASE + 0x500U;
+	uint32 steps;
+	uint32 n;
+
+	xtensa_jit_clear(&virtual_cpu.target_state.device);
+	put(put(function, 0x004136U), 0xf01dU);	/* entry a1, 32, retw.n */
+	for (steps = 1U; steps <= 3U; steps++) {
+		uint32 pc = START + steps * 16U;
+		uint32 reg = steps * XTENSA_WINDOW_UNIT;
+
+		/* Both kinds of call end the loop. CALLX reads its own link register. */
+		pc = put(pc, 0x029276U);	/* loopnez a2, pc + 6 */
+		pc = direct_call(pc, function, steps);
+		put(put(pc, 0x01c222U), SPIN);
+		pc = put(START + 0x40U + steps * 16U, 0x02a276U);	/* loopgtz */
+		pc = put(pc, 0xc0U | (steps << 4) | (reg << 8));
+		put(put(pc, 0x01c222U), SPIN);
+	}
+	for (n = 0U; n < 48U; n++) {
+		uint32 id;
+
+		for (id = 0U; id < 2U; id++) {
+			TargetCoreType *core = &virtual_cpu.cores[id].core;
+
+			start_call(core, function, n);
+			compare(core, 3U, UINT64_MAX);
+			check(core->reg.pc == function + 3U && *xtensa_ar(core, 1) == DATA + id * 0x100U - 32U,
+				"shared function entry");
+		}
+		for (id = 0U; id < 2U; id++) {
+			TargetCoreType *core = &virtual_cpu.cores[id].core;
+
+			compare(core, 2U, UINT64_MAX);
+			check(core->reg.window_base == (n + id * 8U) % XTENSA_WINDOW_STEPS
+				&& core->reg.lcount == 4U && *xtensa_ar(core, 2) == 6U, "return at loop end");
+		}
+	}
+	/* Reuse both loop exits and the links across changes of window. */
+	for (n = 0U; n < 96U; n++) {
+		TargetCoreType *core = &virtual_cpu.cores[n & 1U].core;
+		uint32 pc = start_call(core, function, n / 2U);
+
+		compare(core, 5U, UINT64_MAX);
+		check(core->reg.pc == pc + 9U && *xtensa_ar(core, 2) == 6U, "linked call and return");
+		start_call(core, function, n / 2U);
+		*xtensa_ar(core, 2) = core->core_id == 0U ? 0U : UINT32_MAX;
+		core->reg.lcount = 3U;
+		compare(core, 2U, UINT64_MAX);
+		check(core->reg.pc == pc + 9U && core->reg.lcount == 3U, "skipped loop");
 	}
 }
 
@@ -956,6 +1234,10 @@ int main(void)
 	single_instructions();
 	random_programs();
 	loops();
+	window_guards();
+	return_guards();
+	deep_calls();
+	shared_function();
 	boundaries();
 	links();
 	alignments();

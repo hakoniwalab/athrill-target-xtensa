@@ -23,6 +23,9 @@ typedef struct {
 #define ALU(op, dst, a, b) athrill_jit_alu(B, op, dst, a, b)
 #define JUMP_IF(cond, a, b, label) athrill_jit_jump_if(B, cond, a, b, label)
 
+static void count_native(Emit *e);
+static void fallthrough(Emit *e, uint32 key);
+
 static Operand ar(const Emit *e, uint32 number)
 {
 	uint32 index = xtensa_ar_index(e->core, number);
@@ -314,10 +317,15 @@ uint64 xtensa_jit_tag(uint32 pc, uint32 key)
 	return ((uint64)key << 33) | ((uint64)pc << 1);
 }
 
-void xtensa_jit_direct(Emit *e, uint32 pc)
+static void direct(Emit *e, uint32 pc, uint32 key)
 {
 	MOV(JIT_REG(pc), IMM(pc));
-	athrill_jit_chain_exit(B, JIT_CTX(slot), xtensa_jit_tag(pc, e->key));
+	athrill_jit_chain_exit(B, JIT_CTX(slot), xtensa_jit_tag(pc, key));
+}
+
+void xtensa_jit_direct(Emit *e, uint32 pc)
+{
+	direct(e, pc, e->key);
 }
 
 static void branch(Emit *e, uint32 cond)
@@ -369,6 +377,15 @@ static void jump(Emit *e, uint32 op)
 	xtensa_jit_direct(e, VALUE(0));
 }
 
+static void chain_indirect(Emit *e, uint32 key)
+{
+	ALU(ATHRILL_JIT_SHL, W0, JIT_REG(pc), IMM(1));
+	ALU(ATHRILL_JIT_OR, W0, W0, IMM(xtensa_jit_tag(0U, key)));
+	athrill_jit_chain_indirect(B, W0);
+	MOV(JIT_CTX(indirect), IMM(1));
+	athrill_jit_exit(B);
+}
+
 static void indirect(Emit *e, uint32 op)
 {
 	Operand target = (ID == XTENSA_RET || ID == XTENSA_RET_N) ? ar(e, 0U) : AR(0);
@@ -378,28 +395,152 @@ static void indirect(Emit *e, uint32 op)
 	if (ID == XTENSA_CALLX0) {
 		MOV(ar(e, 0U), IMM(e->following));
 	}
-	ALU(ATHRILL_JIT_SHL, W0, JIT_REG(pc), IMM(1));
-	ALU(ATHRILL_JIT_OR, W0, W0, IMM(xtensa_jit_tag(0U, e->key)));
-	athrill_jit_chain_indirect(B, W0);
-	MOV(JIT_CTX(indirect), IMM(1));
-	athrill_jit_exit(B);
+	chain_indirect(e, e->key);
 }
 
-/* A skipped loop keeps the old count. Both exits need the dispatcher to see LEND. */
+/* LEND was marked when the block was built. A skipped loop keeps the old count. */
 static void loop(Emit *e, uint32 skip)
 {
-	AthrillJitLabel *skipped = athrill_jit_label_new(B);
+	AthrillJitLabel *skipped = NULL;
 
 	MOV(JIT_REG(lbeg), IMM(e->following));
 	MOV(JIT_REG(lend), IMM(VALUE(1)));
-	MOV(JIT_REG(pc), IMM(VALUE(1)));
 	if (ID != XTENSA_LOOP) {
+		skipped = athrill_jit_label_new(B);
 		JUMP_IF(skip, AR(0), IMM(0), skipped);
 	}
 	ALU(ATHRILL_JIT_SUB, JIT_REG(lcount), AR(0), IMM(1));
-	MOV(JIT_REG(pc), IMM(e->following));
-	athrill_jit_label_place(B, skipped);
-	athrill_jit_exit(B);
+	xtensa_jit_direct(e, e->following);
+	if (skipped != NULL) {
+		athrill_jit_label_place(B, skipped);
+		xtensa_jit_direct(e, VALUE(1));
+	}
+}
+
+static void window_call(Emit *e, uint32 steps)
+{
+	std_bool indexed = ID == XTENSA_CALLX4 || ID == XTENSA_CALLX8 || ID == XTENSA_CALLX12;
+	uint32 address = (e->following & 0x3fffffffU) | (steps << 30);
+
+	if (indexed) {
+		MOV(JIT_REG(pc), AR(0));
+	}
+	MOV(ar(e, steps * XTENSA_WINDOW_UNIT), IMM(address));
+	ALU(ATHRILL_JIT_AND, T0, JIT_REG(ps), IMM(~XTENSA_PS_CALLINC));
+	ALU(ATHRILL_JIT_OR, JIT_REG(ps), T0, IMM(steps << XTENSA_PS_CALLINC_SHIFT));
+	if (indexed) {
+		chain_indirect(e, e->key);
+	}
+	else {
+		xtensa_jit_direct(e, VALUE(0));
+	}
+}
+
+#define WINDOW_FREE athrill_jit_ctx(offsetof(TargetCoreType, window_free), 4U)
+#define WINDOW_MODE (XTENSA_PS_WOE | XTENSA_PS_EXCM)
+
+static uint32 before(uint32 base, uint32 steps)
+{
+	return (base + XTENSA_WINDOW_STEPS - steps) % XTENSA_WINDOW_STEPS;
+}
+
+/* Each clear prefix of the next three bits adds one free step. */
+static void update_window(Emit *e, uint32 base)
+{
+	uint32 mask = 0U;
+	uint32 i;
+
+	MOV(T1, JIT_REG(window_start));
+	for (i = 1U; i <= 3U; i++) {
+		mask |= 1U << ((base + i) % XTENSA_WINDOW_STEPS);
+		ALU(ATHRILL_JIT_AND, T0, T1, IMM(mask));
+		athrill_jit_set_if(B, ATHRILL_JIT_EQ, T0, T0, IMM(0));
+		if (i == 1U) {
+			MOV(WINDOW_FREE, T0);
+		}
+		else {
+			ALU(ATHRILL_JIT_ADD, WINDOW_FREE, WINDOW_FREE, T0);
+		}
+	}
+}
+
+static void entry(Emit *e, uint32 op)
+{
+	uint32 callinc = e->core->reg.ps & XTENSA_PS_CALLINC;
+	uint32 steps = callinc >> XTENSA_PS_CALLINC_SHIFT;
+	uint32 base = (e->core->reg.window_base + steps) % XTENSA_WINDOW_STEPS;
+
+	(void)op;
+	e->slow = athrill_jit_label_new(B);
+	ALU(ATHRILL_JIT_AND, T0, JIT_REG(ps), IMM(WINDOW_MODE | XTENSA_PS_CALLINC));
+	JUMP_IF(ATHRILL_JIT_NE, T0, IMM(XTENSA_PS_WOE | callinc), e->slow);
+	JUMP_IF(ATHRILL_JIT_LTU, WINDOW_FREE, IMM(steps), e->slow);
+	count_native(e);
+	ALU(ATHRILL_JIT_SUB, T0, AR(0), IMM(VALUE(1)));
+	MOV(JIT_REG(window_base), IMM(base));
+	ALU(ATHRILL_JIT_OR, JIT_REG(window_start), JIT_REG(window_start), IMM(1U << base));
+	MOV(ar(e, VALUE(0) + steps * XTENSA_WINDOW_UNIT), T0);
+	update_window(e, base);
+	fallthrough(e, base | (e->key & XTENSA_JIT_SHORT));
+}
+
+static void retw(Emit *e, uint32 op)
+{
+	uint32 old = e->core->reg.window_base;
+	uint32 mask = 0U;
+	uint32 steps;
+
+	(void)op;
+	e->slow = athrill_jit_label_new(B);
+	ALU(ATHRILL_JIT_AND, T0, JIT_REG(ps), IMM(WINDOW_MODE));
+	JUMP_IF(ATHRILL_JIT_NE, T0, IMM(XTENSA_PS_WOE), e->slow);
+	ALU(ATHRILL_JIT_SHR, T0, ar(e, 0U), IMM(30));
+	JUMP_IF(ATHRILL_JIT_EQ, T0, IMM(0), e->slow);
+	for (steps = 1U; steps <= 3U; steps++) {
+		uint32 base = before(old, steps);
+		AthrillJitLabel *next = NULL;
+
+		if (steps < 3U) {
+			next = athrill_jit_label_new(B);
+			JUMP_IF(ATHRILL_JIT_NE, T0, IMM(steps), next);
+		}
+		/* The nearest caller must be exactly this far back. */
+		mask |= 1U << base;
+		ALU(ATHRILL_JIT_AND, T1, JIT_REG(window_start), IMM(mask));
+		JUMP_IF(ATHRILL_JIT_NE, T1, IMM(1U << base), e->slow);
+		count_native(e);
+		ALU(ATHRILL_JIT_AND, JIT_REG(window_start), JIT_REG(window_start), IMM(~(1U << old)));
+		MOV(JIT_REG(window_base), IMM(base));
+		update_window(e, base);
+		ALU(ATHRILL_JIT_AND, T0, ar(e, 0U), IMM(0x3fffffffU));
+		ALU(ATHRILL_JIT_OR, JIT_REG(pc), T0, IMM(e->pc & 0xc0000000U));
+		chain_indirect(e, base | (e->key & XTENSA_JIT_SHORT));
+		if (next != NULL) {
+			athrill_jit_label_place(B, next);
+		}
+	}
+}
+
+static void movsp(Emit *e, uint32 op)
+{
+	uint32 base = e->core->reg.window_base;
+	uint32 mask = (1U << before(base, 1U)) | (1U << before(base, 2U)) | (1U << before(base, 3U));
+	AthrillJitLabel *move = athrill_jit_label_new(B);
+
+	(void)op;
+	e->slow = athrill_jit_label_new(B);
+	ALU(ATHRILL_JIT_AND, T0, JIT_REG(window_start), IMM(mask));
+	JUMP_IF(ATHRILL_JIT_NE, T0, IMM(0), move);
+	ALU(ATHRILL_JIT_AND, T0, JIT_REG(ps), IMM(WINDOW_MODE));
+	JUMP_IF(ATHRILL_JIT_EQ, T0, IMM(XTENSA_PS_WOE), e->slow);
+	athrill_jit_label_place(B, move);
+	count_native(e);
+	MOV(AR(0), AR(1));
+}
+
+static void set_less(Emit *e, uint32 cond)
+{
+	athrill_jit_set_if(B, cond, AR(0), AR(1), AR(2));
 }
 
 static void nop(Emit *e, uint32 op)
@@ -462,6 +603,8 @@ static const Native native[XTENSA_INSTRUCTION_NUM] = {
 	[XTENSA_MOVLTZ] = { move_if, ATHRILL_JIT_GES },
 	[XTENSA_MOVGEZ] = { move_if, ATHRILL_JIT_LTS },
 	[XTENSA_EXTUI] = { extui, 0 },
+	[XTENSA_SALT] = { set_less, ATHRILL_JIT_LTS },
+	[XTENSA_SALTU] = { set_less, ATHRILL_JIT_LTU },
 	[XTENSA_SEXT] = { sext, 0 },
 	[XTENSA_CLAMPS] = { clamps, 0 },
 	[XTENSA_NSAU] = { nsau, 0 },
@@ -538,6 +681,18 @@ static const Native native[XTENSA_INSTRUCTION_NUM] = {
 	[XTENSA_LOOPNEZ] = { loop, ATHRILL_JIT_EQ },
 	[XTENSA_LOOPGTZ] = { loop, ATHRILL_JIT_LES },
 
+	/* xtensa_window.c */
+	[XTENSA_CALL4] = { window_call, 1 },
+	[XTENSA_CALL8] = { window_call, 2 },
+	[XTENSA_CALL12] = { window_call, 3 },
+	[XTENSA_CALLX4] = { window_call, 1 },
+	[XTENSA_CALLX8] = { window_call, 2 },
+	[XTENSA_CALLX12] = { window_call, 3 },
+	[XTENSA_ENTRY] = { entry, 0 },
+	[XTENSA_RETW] = { retw, 0 },
+	[XTENSA_RETW_N] = { retw, 0 },
+	[XTENSA_MOVSP] = { movsp, 0 },
+
 	/* xtensa_system.c */
 	[XTENSA_NOP] = { nop, 0 },
 	[XTENSA_DSYNC] = { nop, 0 },
@@ -579,20 +734,12 @@ std_bool xtensa_jit_branch(uint32 id)
 std_bool xtensa_jit_ends(const XtensaInstruction *instruction)
 {
 	uint32 id = instruction->id;
+	Emitter emit = native[id].emit;
 
-	if (native[id].emit == jump || native[id].emit == indirect || xtensa_jit_loop(id)) {
+	if (emit == jump || emit == indirect || emit == loop || emit == window_call || emit == entry || emit == retw) {
 		return TRUE;
 	}
 	switch (id) {
-	case XTENSA_CALL4:
-	case XTENSA_CALL8:
-	case XTENSA_CALL12:
-	case XTENSA_CALLX4:
-	case XTENSA_CALLX8:
-	case XTENSA_CALLX12:
-	case XTENSA_ENTRY:
-	case XTENSA_RETW:
-	case XTENSA_RETW_N:
 	case XTENSA_RFWO:
 	case XTENSA_RFWU:
 	case XTENSA_ROTW:
@@ -632,8 +779,11 @@ static void count_native(Emit *e)
 {
 	Operand count = athrill_jit_core(offsetof(XtensaJitCtx, by_id) + ID * sizeof(uint64), 8U);
 
-	ALU(ATHRILL_JIT_ADD, count, count, IMM(1));
-	ALU(ATHRILL_JIT_ADD, JIT_CTX(native), JIT_CTX(native), IMM(1));
+	if (e->count_native) {
+		ALU(ATHRILL_JIT_ADD, count, count, IMM(1));
+		ALU(ATHRILL_JIT_ADD, JIT_CTX(native), JIT_CTX(native), IMM(1));
+	}
+	athrill_jit_count(B, 1U);
 }
 
 std_bool xtensa_jit_emit(Emit *e)
@@ -643,9 +793,16 @@ std_bool xtensa_jit_emit(Emit *e)
 	if (!xtensa_jit_native(e->instruction)) {
 		return FALSE;
 	}
+	if (ID == XTENSA_ENTRY && (!e->first || (uint32)VALUE(0) >= XTENSA_WINDOW_UNIT)) {
+		return FALSE;
+	}
 	if (e->marked && (path.emit == loop || (path.emit == branch
 		&& (uint32)VALUE(e->instruction->operand_count - 1U) == e->following))) {
 		return FALSE;
+	}
+	if (path.emit == entry || path.emit == retw || path.emit == movsp) {
+		path.emit(e, path.op);
+		return TRUE;
 	}
 	if (xtensa_jit_memory(ID)) {
 		std_bool writing = path.emit == store || (path.emit == fpu_memory && path.op);
@@ -655,49 +812,55 @@ std_bool xtensa_jit_emit(Emit *e)
 			Operand count = writing ? JIT_CTX(stores) : JIT_CTX(loads);
 
 			ALU(ATHRILL_JIT_ADD, count, count, IMM(1));
-			count_native(e);
 		}
-		athrill_jit_count(B, 1U);
+		count_native(e);
 		return TRUE;
 	}
 	if (path.emit == divide) {
 		e->slow = athrill_jit_label_new(B);
 		JUMP_IF(ATHRILL_JIT_EQ, AR(2), IMM(0), e->slow);
 	}
-	if (e->count_native) {
-		count_native(e);
-	}
 	if (ID == XTENSA_RSR && VALUE(1) == XTENSA_SR_CCOUNT) {
 		/* CCOUNT reads the cycle before this instruction is counted. */
 		path.emit(e, path.op);
-		athrill_jit_count(B, 1U);
+		count_native(e);
 	}
 	else {
-		athrill_jit_count(B, 1U);
+		count_native(e);
 		path.emit(e, path.op);
 	}
 	return TRUE;
 }
 
-void xtensa_jit_repeat(Emit *e)
+static void repeat(Emit *e, uint32 key)
 {
 	uint32 begin = e->core->reg.lbeg;
 
 	MOV(JIT_REG(pc), JIT_REG(lbeg));
 	athrill_jit_exit_if(B, ATHRILL_JIT_NE, JIT_REG(lbeg), IMM(begin));
-	xtensa_jit_direct(e, begin);
+	direct(e, begin, key);
 }
 
-void xtensa_jit_fallthrough(Emit *e)
+void xtensa_jit_repeat(Emit *e)
 {
-	if (e->marked && !(e->key & XTENSA_PS_EXCM)) {
+	repeat(e, e->key);
+}
+
+static void fallthrough(Emit *e, uint32 key)
+{
+	if (e->marked && !(key & XTENSA_PS_EXCM)) {
 		AthrillJitLabel *next = athrill_jit_label_new(B);
 
 		JUMP_IF(ATHRILL_JIT_NE, JIT_REG(lend), IMM(e->following), next);
 		JUMP_IF(ATHRILL_JIT_EQ, JIT_REG(lcount), IMM(0), next);
 		ALU(ATHRILL_JIT_SUB, JIT_REG(lcount), JIT_REG(lcount), IMM(1));
-		xtensa_jit_repeat(e);
+		repeat(e, key);
 		athrill_jit_label_place(B, next);
 	}
-	xtensa_jit_direct(e, e->following);
+	direct(e, e->following, key);
+}
+
+void xtensa_jit_fallthrough(Emit *e)
+{
+	fallthrough(e, e->key);
 }

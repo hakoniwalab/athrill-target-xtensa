@@ -9,6 +9,7 @@
 #include <string.h>
 
 #define MAX_LENGTH 64U
+#define SHORT_LENGTH 8U
 #define CACHE_CAPACITY 65536U
 #define PAGE_BUCKETS 4096U
 #define HOT_BUCKETS 16384U
@@ -527,6 +528,7 @@ static AthrillJitCode *compile(Jit *jit, const TargetCoreType *core, const Block
 		athrill_jit_alu(b, ATHRILL_JIT_ADD, JIT_CTX(blocks), JIT_CTX(blocks), athrill_jit_imm(1));
 	}
 	for (i = 0U; i < block->length; i++) {
+		emit.first = i == 0U;
 		emit_step(&emit, &block->steps[i], i + 1U == block->length);
 	}
 	return athrill_jit_builder_finish(b);
@@ -564,10 +566,11 @@ static Block *build_block(Jit *jit, TargetCoreType *core, Page *page, uint32 key
 	Step steps[MAX_LENGTH];
 	uint32 pc = core->reg.pc;
 	uint32 length = 0U;
+	uint32 maximum = (key & XTENSA_JIT_SHORT) ? SHORT_LENGTH : MAX_LENGTH;
 	uint32 window = 0U;
 	Block *block;
 
-	while (length < MAX_LENGTH && decode_step(jit, core, page, &steps[length])) {
+	while (length < maximum && decode_step(jit, core, page, &steps[length])) {
 		Step *step = &steps[length++];
 
 		core->reg.pc += step->entry.instruction.length;
@@ -707,6 +710,11 @@ static const AthrillJitCode *find(Jit *jit, TargetCoreType *core, uint32 key)
 	return code;
 }
 
+static uint32 block_key(const TargetCoreType *core)
+{
+	return core->reg.window_base | (core->reg.ps & XTENSA_PS_EXCM);
+}
+
 Std_ReturnType xtensa_jit_run(CpuType *cpu, CoreIdType id, XtensaCpuClock *time,
 	uint64 last, uint64 *clock, uint64 *done)
 {
@@ -715,7 +723,7 @@ Std_ReturnType xtensa_jit_run(CpuType *cpu, CoreIdType id, XtensaCpuClock *time,
 	XtensaDeviceState *device = &cpu->target_state.device;
 	Jit *jit = device->jit;
 	XtensaJitCtx *ctx = &jit->ctx;
-	uint32 key = core->reg.window_base | (core->reg.ps & XTENSA_PS_EXCM);
+	uint32 key = block_key(core);
 	const AthrillJitCode *code;
 
 	if (jit->idle_pc != cpu->halt.idle_pc) {
@@ -740,6 +748,16 @@ Std_ReturnType xtensa_jit_run(CpuType *cpu, CoreIdType id, XtensaCpuClock *time,
 	*done = athrill_jit_code_run(code, ctx, core);
 	jit->running = FALSE;
 	drop_dirty(jit);
+	if (*done == 0U && ctx->budget < MAX_LENGTH) {
+		key |= XTENSA_JIT_SHORT;
+		code = find(jit, core, key);
+		if (code != NULL) {
+			jit->running = TRUE;
+			*done = athrill_jit_code_run(code, ctx, core);
+			jit->running = FALSE;
+			drop_dirty(jit);
+		}
+	}
 	if (*done == 0U) {
 		return STD_E_OK;
 	}
@@ -754,6 +772,7 @@ Std_ReturnType xtensa_jit_run(CpuType *cpu, CoreIdType id, XtensaCpuClock *time,
 	core->instructions += *done - ctx->exception;
 	if (ctx->slot != 0U || ctx->indirect != 0U) {
 		/* Link only to an existing block. Translation and invalidation may free the slot. */
+		key = block_key(core) | (key & XTENSA_JIT_SHORT);
 		const AthrillJitCode *next = athrill_jit_cache_lookup(jit->cache, core->reg.pc, key, 0U);
 
 		if (next != NULL) {
