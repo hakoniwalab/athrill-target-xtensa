@@ -41,6 +41,24 @@ poll() {
   done
 }
 
+bluetooth() {
+  script=board/link.ld
+  end=
+  # Make bluetooth/board.dtb and bluetooth/bus.dtb as for board/parts.dts.
+  # Keep the assembler's file symbols independent of GCC's temporary names.
+  compile -c window/start.S -o "$work/start.o"
+  compile -c bluetooth/tasks.S -o "$work/tasks.o"
+  link bluetooth/bluetooth -O2 -Wno-unused-parameter "$work/start.o" "$work/tasks.o" bluetooth/bluetooth.c
+  for name in restart advertise scan; do
+    link "bluetooth/$name" -O2 -Wno-unused-parameter "-D$(echo "$name" | tr 'a-z' 'A-Z')" \
+      "$work/start.o" "$work/tasks.o" bluetooth/bluetooth.c
+  done
+}
+
+if [ "$2" = --bluetooth ]; then
+  bluetooth
+  exit
+fi
 if [ "$2" = --poll ]; then
   poll
   exit
@@ -126,4 +144,7 @@ script=board/link.ld
 
 # Characters typed on the console: test_programs.py types them
 link board/input '-DHANDLERS="../board/input.S"' -O2 window/start.S board/input.c
+
+# The ESP32-S3 companion ROM, with the expected output of the VHCI contract.
+bluetooth
 poll

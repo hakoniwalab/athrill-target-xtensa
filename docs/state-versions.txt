@@ -15,3 +15,4 @@ cpu/xtensa-lx7 2 CpuRegisterType.ar CpuRegisterType.pc CpuRegisterType.window_ba
 interrupt-controller/espressif,esp32s3-intmtx 1 AthrillEsp32s3Intmtx.src AthrillEsp32s3Intmtx.map
 	AthrillEsp32s3Intmtx.gate AthrillEsp32s3Intmtx.date
 core-control/espressif,esp32s3-core1 1 AthrillEsp32s3Core1.control AthrillEsp32s3Core1.message
+bluetooth/esp32s3-bluetooth 1

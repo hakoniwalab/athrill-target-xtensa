@@ -34,6 +34,9 @@ if(NOT EXISTS "${ATHRILL_DEVICE_DIR}/boards/esp32s3/esp32s3.dtb")
 endif()
 set(XTENSA_TESTING ${BUILD_TESTING})
 set(BUILD_TESTING OFF)	# its own tests run in its own checkout
+if(XTENSA_TESTING AND ATHRILL_ENABLE_MULTI_INSTANCE AND NOT DEFINED ATHRILL_DEVICE_BUILD_BUS)
+  set(ATHRILL_DEVICE_BUILD_BUS ON)	# test/bluetooth
+endif()
 add_subdirectory("${ATHRILL_DEVICE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/athrill-device")
 set(BUILD_TESTING ${XTENSA_TESTING})
 
@@ -103,6 +106,7 @@ set(XTENSA_DEVICE_SOURCES
   src/device/device.c
   src/device/device_tree.c
   src/device/esp32s3.c
+  src/device/esp32s3_bluetooth.c
   src/device/esp32s3_memory.c
   src/device/target_host.c)
 add_library(athrill_xtensa_device STATIC ${ATHRILL_DEVICE_COMMON_SOURCES} ${ATHRILL_DEVICE_THREAD_SOURCES}
@@ -163,6 +167,28 @@ if(BUILD_TESTING)
 
   add_test(NAME batches COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/test_batches.py"
     $<TARGET_FILE:athrill3> "${ATHRILL_DEVICE_DIR}/boards/esp32s3/esp32s3.dtb")
+  set(bluetooth_args $<TARGET_FILE:athrill3> "${ATHRILL_DEVICE_DIR}/boards/esp32s3/esp32s3.dtb")
+  if(ATHRILL_ENABLE_JIT)
+    list(APPEND bluetooth_args jit)
+  endif()
+  if(ATHRILL_ENABLE_POLL_FAST_FORWARD)
+    list(APPEND bluetooth_args poll)
+  endif()
+  if(ATHRILL_ENABLE_MULTI_INSTANCE)
+    list(APPEND bluetooth_args snapshot)
+  endif()
+  add_test(NAME bluetooth COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/bluetooth/run.py"
+    ${bluetooth_args})
+  if(ATHRILL_ENABLE_MULTI_INSTANCE AND TARGET athrill_device_bus)
+    set(bus_args $<TARGET_FILE:athrill3> $<TARGET_FILE:athrill_device_bus>)
+    if(ATHRILL_ENABLE_JIT)
+      list(APPEND bus_args jit)
+    endif()
+    add_test(NAME bluetooth-bus COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/bluetooth/bus.py"
+      ${bus_args})
+  elseif(ATHRILL_ENABLE_MULTI_INSTANCE)
+    message(WARNING "bluetooth-bus is NOT registered: configure with -DATHRILL_DEVICE_BUILD_BUS=ON")
+  endif()
   if(ATHRILL_ENABLE_POLL_FAST_FORWARD)
     set(poll_args $<TARGET_FILE:athrill3> "${ATHRILL_DEVICE_DIR}/boards/esp32s3/esp32s3.dtb")
     if(ATHRILL_ENABLE_JIT)

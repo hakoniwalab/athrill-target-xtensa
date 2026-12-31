@@ -21,6 +21,7 @@ The second run goes on with the rest of the console output, up to `hello_world`.
 | `cpu` | of each core all registers, CCOUNT and the timers, whether it sleeps or is stopped, and the number of its instructions; the clock that the program selected; what the devices asked for and the next clock does, such as the reset of a core |
 | `interrupt-controller` | the interrupt matrix |
 | `core-control` | the start of core 1 |
+| `bluetooth` | the size and hash of the ELF for the companion ROM, when configured |
 | the others | Athrill's clock, console and memory, and the models of athrill-device |
 
 Decoded instructions and what follows from the rest are made again. [state-not-saved.txt](state-not-saved.txt) has every member that is left out, with the reason, and [state-versions.txt](state-versions.txt) the values in their order. CTest `state-fields` compares both with the source; it needs clang.

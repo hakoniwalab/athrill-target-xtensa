@@ -37,8 +37,8 @@ def main():
     count = 0
     with tempfile.TemporaryDirectory() as name:
         for program in sorted(TEST.glob("*/*.elf")):
-            if program.parent.name == "poll":
-                continue  # test/poll/run.py compares these with the same schedule
+            if program.parent.name in ("poll", "bluetooth"):
+                continue  # their own run.py compares them with their board and settings
             for cores in (1, 2):
                 both = (program.name, cores) in BOTH_CORES
                 if both and not (jit or poll):

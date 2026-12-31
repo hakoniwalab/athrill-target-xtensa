@@ -35,12 +35,14 @@ typedef struct TargetDeviceState {
 	std_bool failed;		/* the devices could not be made: the core asks for it */
 	std_bool print_instructions;
 	struct XtensaJitState *jit;
+	struct XtensaBluetooth *bluetooth;	/* the companion ROM's entries, when configured */
 	void *machine;
 	char machine_index[12];
 	/* The board of the Devicetree; NULL: there is none */
 	struct AthrillDeviceRuntime *runtime;
 	std_bool destroy_registered;
 	std_bool has_plugins;
+	std_bool has_bus;		/* to other machines */
 	std_bool tick_now;		/* something has changed: the devices need a tick at the next clock */
 #ifdef ATHRILL_ENABLE_POLL_FAST_FORWARD
 	std_bool poll_stop;		/* a stable read: look for a loop in this batch */
