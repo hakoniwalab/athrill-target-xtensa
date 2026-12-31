@@ -14,6 +14,7 @@ xtensa_state.c TargetCoreType.decode_pages decoded again from memory
 device.c XtensaDeviceState.failed a failed device refuses a save
 device.c XtensaDeviceState.print_instructions setting
 device.c XtensaDeviceState.jit host code and counters, rebuilt after a restore
+device.c XtensaDeviceState.bluetooth configuration from the ELF, checked on restore
 device.c XtensaDeviceState.machine host binding
 device.c XtensaDeviceState.machine_index given by the host
 device.c XtensaDeviceState.runtime the board: target_device_state

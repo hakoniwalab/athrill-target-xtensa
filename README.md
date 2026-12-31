@@ -8,7 +8,7 @@ The Xtensa target of [Athrill](https://github.com/toppers/athrill). Its first ch
 |---|---|
 | Works | the integer instructions with the register window, loops, booleans and MAC16; exceptions, the interrupt levels, the timers of the core and `waiti`; the single-precision FPU; two cores; with a board of athrill-device the UARTs, the system timer, the timer groups, GPIO, I2C, SPI2, SPI3, LEDC, ADC and DMA, Wi-Fi without a password, the interrupt matrix and the start of core 1; the clock that the program selects for the CPU; [snapshots](docs/snapshot.md); the start from the mask ROM, the flash with its window at two addresses, and resets of the chip and of each core by the program and the watchdogs |
 | Decoded, but not executed | the 128-bit instructions of the ESP32-S3 (PIE). The simulator stops with the name of the instruction |
-| Not there | the other peripherals, the external RAM, the cache, Bluetooth, and Wi-Fi with a password. Only a build for several machines takes characters typed on the console |
+| Not there | the other peripherals, the external RAM, the cache, Bluetooth other than [LE](#bluetooth-le), and Wi-Fi with a password. Only a build for several machines takes characters typed on the console |
 | Not compared | with a real chip. The instructions were compared with Espressif's esp-emu, see [below](#how-the-instructions-are-checked) |
 
 The goal is to run that image together with a robot in a simulation, and to save and restore both at any moment.
@@ -78,6 +78,18 @@ Athrill runs up to 1,024 instructions of a core before it looks at the devices a
 `DEBUG_FUNC_MAX_BATCH_CLOCKS 1` in `device_config.txt` has one look in every clock, and one instruction of each core in turn. It takes about twice as long.
 
 This is new since v0.1.0, and with it the form of a [snapshot](docs/snapshot.md): one of v0.1.0 is refused. Save it again with this version.
+
+### Bluetooth LE
+
+Enable `&bluetooth` in the board as in [test/bluetooth/board.dts](test/bluetooth/board.dts) and give the ELF of the program in `device_config.txt`:
+
+```
+DEVICE_CONFIG_ESP32_BLUETOOTH_ELF program.elf
+```
+
+The simulator redirects the ESP-IDF controller and VHCI calls to a 4 KiB companion ROM at `0x41ff0000`. It uses the program's FreeRTOS functions to run the callbacks on core 0. The ROM and the VHCI registers at `0x600f0000` are additions to the chip. The ELF needs its symbol table. With code, the simulator checks up to the first 16 bytes of each function. With symbols alone it checks for `entry a1` and prints a notice. A restore needs the same ELF.
+
+The [Bluetooth models](https://github.com/hakoniwalab/athrill-device/blob/main/docs/bluetooth.md) describe the radio bus and the commands. To rebuild the ROM, give `src/device/build_bluetooth_rom.sh` the folder of `xtensa-esp32s3-elf-gcc`.
 
 ### Faster: a JIT
 

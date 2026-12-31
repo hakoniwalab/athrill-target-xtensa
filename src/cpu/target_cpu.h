@@ -52,6 +52,7 @@ typedef struct {
 	uint32 code;		/* what the memory had: compared at each use */
 	uint32 mask;		/* the bits of its length */
 	uint32 window_steps;	/* how far its highest register is in the window: 0 to 3 */
+	uint32 checked;		/* bytes compared for a Bluetooth entry, or 0 */
 	XtensaInstruction instruction;
 } XtensaDecodedInstruction;
 

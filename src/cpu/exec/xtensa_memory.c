@@ -2,6 +2,7 @@
  * Loads and stores, and the instructions with their decode cache.
  */
 #include "xtensa_exec.h"
+#include "esp32s3_bluetooth.h"
 #ifdef ATHRILL_ENABLE_JIT
 #include "xtensa_jit.h"
 #endif
@@ -212,14 +213,50 @@ static uint32 window_steps(const XtensaInstruction *instruction)
 	return steps;
 }
 
+/* The call has already set PS.CALLINC. The ROM starts with its own ENTRY. */
+static void redirect(const XtensaBluetooth *bluetooth, TargetCoreType *core, XtensaDecodedInstruction *entry)
+{
+	XtensaInstruction *instruction = &entry->instruction;
+	uint32 i;
+
+	for (i = 0U; i < bluetooth->count; i++) {
+		const BluetoothEntry *target = &bluetooth->entries[i];
+		uint8 *memory;
+
+		if (target->pc != core->reg.pc) {
+			continue;
+		}
+		entry->checked = target->size;
+		if (target->size == 0U) {
+			if (instruction->id != XTENSA_ENTRY || instruction->operand[0] != 1) {
+				return;
+			}
+		}
+		else if (mpu_get_host_memory(core->core_id, target->pc, target->size, FALSE, &memory) != STD_E_OK
+			|| memcmp(memory, target->bytes, target->size) != 0) {
+			return;
+		}
+		instruction->id = XTENSA_J;
+		instruction->operand_count = 1U;
+		instruction->operand[0] = (sint32)target->address;
+		return;
+	}
+}
+
 static Std_ReturnType decode(TargetCoreType *core, uint32 code, XtensaDecodedInstruction *entry)
 {
+	const XtensaBluetooth *bluetooth = virtual_cpu.target_state.device.bluetooth;
+
 	entry->mask = 0xffffffffU >> (32U - (8U * xtensa_instruction_length((uint8)code)));
 	entry->code = code & entry->mask;
 	if (!xtensa_decode(entry->code, core->reg.pc, &entry->instruction)) {
 		entry->instruction.id = XTENSA_ILL;	/* no instruction of this processor */
 		entry->instruction.length = xtensa_instruction_length((uint8)code);
 		entry->instruction.operand_count = 0U;
+	}
+	entry->checked = 0U;
+	if (bluetooth != NULL) {
+		redirect(bluetooth, core, entry);
 	}
 	entry->execute = xtensa_executors[entry->instruction.id];
 	entry->window_steps = window_steps(&entry->instruction);
@@ -291,7 +328,9 @@ Std_ReturnType xtensa_fetch(TargetCoreType *core, XtensaDecodedInstruction *sing
 		}
 	}
 	err = decode(core, code, single);
-	if (err != STD_E_OK) {
+	/* The instruction alone cannot tell whether the rest of the function
+	 * has changed, e.g. when another page of flash takes its place. */
+	if (err != STD_E_OK || single->checked > single->instruction.length) {
 		return err;
 	}
 	if (entry == NULL) {

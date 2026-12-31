@@ -7,6 +7,7 @@
 #include "cpu_config_ops.h"
 #include "cpuemu_ops.h"
 #include "device_tree.h"
+#include "esp32s3_bluetooth.h"
 #include "athrill_device_if.h"
 #include "machine/machine_state.h"
 #include "mpu.h"
@@ -96,6 +97,13 @@ void target_cpu_state(const AthrillStateParts *parts)
 	if (io != NULL) {
 		athrill_esp32s3_core1_fields(&device->core1, io);
 		parts->end(parts->context);
+	}
+	if (device->bluetooth != NULL) {
+		io = parts->begin(parts->context, "bluetooth", "", "esp32s3-bluetooth", 1U);
+		if (io != NULL) {
+			io->disk(io->context, BLUETOOTH_ELF, device->bluetooth->path);
+			parts->end(parts->context);
+		}
 	}
 }
 
@@ -188,6 +196,7 @@ void target_machine_destroy(void)
 {
 	xtensa_board_destroy();
 	xtensa_cpu_destroy();
+	free(virtual_cpu.target_state.device.bluetooth);
 	esp32s3_release_memory(&virtual_cpu.target_state.device);
 }
 
@@ -244,6 +253,9 @@ void device_init(CpuType *cpu, DeviceClockType *clock)
 	}
 	if (device->runtime == NULL) {
 		xtensa_board_build(device);
+		if (!device->failed && !esp32s3_bluetooth_init(device)) {
+			xtensa_device_fail(device);
+		}
 	}
 	else {
 		esp32s3_reset(device);

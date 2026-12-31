@@ -126,4 +126,11 @@ script=board/link.ld
 
 # Characters typed on the console: test_programs.py types them
 link board/input '-DHANDLERS="../board/input.S"' -O2 window/start.S board/input.c
+
+# The ESP32-S3 companion ROM, with the expected output of the VHCI contract.
+# Make bluetooth/board.dtb from bluetooth/board.dts as for board/parts.dts.
+# Keep the assembler's file symbols independent of GCC's temporary names.
+compile -c window/start.S -o "$work/start.o"
+compile -c bluetooth/tasks.S -o "$work/tasks.o"
+link bluetooth/bluetooth -O2 -Wno-unused-parameter "$work/start.o" "$work/tasks.o" bluetooth/bluetooth.c
 poll

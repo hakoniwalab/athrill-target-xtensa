@@ -552,6 +552,10 @@ static std_bool decode_step(Jit *jit, TargetCoreType *core, Page *page, Step *st
 	if (xtensa_fetch(core, &single, &entry) != STD_E_OK || entry->execute == NULL) {
 		return FALSE;
 	}
+	/* The block watches only its own page for writes. */
+	if (entry->checked > XTENSA_PAGE_SIZE - (pc - page->address)) {
+		return FALSE;
+	}
 	instruction = &entry->instruction;
 	if (instruction->id == XTENSA_J && (uint32)instruction->operand[0] == pc) {
 		return FALSE;
@@ -573,11 +577,16 @@ static Block *build_block(Jit *jit, TargetCoreType *core, Page *page, uint32 key
 	uint32 length = 0U;
 	uint32 maximum = (key & XTENSA_JIT_SHORT) ? SHORT_LENGTH : MAX_LENGTH;
 	uint32 window = 0U;
+	uint32 end = pc;
 	Block *block;
 
 	while (length < maximum && decode_step(jit, core, page, &steps[length])) {
 		Step *step = &steps[length++];
 
+		/* A write anywhere in the compared bytes can change the jump. */
+		if (step->pc + step->entry.checked > end) {
+			end = step->pc + step->entry.checked;
+		}
 		core->reg.pc += step->entry.instruction.length;
 		if (step->entry.window_steps > window) {
 			window = step->entry.window_steps;
@@ -586,7 +595,9 @@ static Block *build_block(Jit *jit, TargetCoreType *core, Page *page, uint32 key
 			break;
 		}
 	}
-	uint32 end = core->reg.pc;
+	if (core->reg.pc > end) {
+		end = core->reg.pc;
+	}
 	core->reg.pc = pc;
 	if (length == 0U) {
 		return NULL;

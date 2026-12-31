@@ -103,6 +103,7 @@ set(XTENSA_DEVICE_SOURCES
   src/device/device.c
   src/device/device_tree.c
   src/device/esp32s3.c
+  src/device/esp32s3_bluetooth.c
   src/device/esp32s3_memory.c
   src/device/target_host.c)
 add_library(athrill_xtensa_device STATIC ${ATHRILL_DEVICE_COMMON_SOURCES} ${ATHRILL_DEVICE_THREAD_SOURCES}
@@ -163,6 +164,18 @@ if(BUILD_TESTING)
 
   add_test(NAME batches COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/test_batches.py"
     $<TARGET_FILE:athrill3> "${ATHRILL_DEVICE_DIR}/boards/esp32s3/esp32s3.dtb")
+  set(bluetooth_args $<TARGET_FILE:athrill3> "${ATHRILL_DEVICE_DIR}/boards/esp32s3/esp32s3.dtb")
+  if(ATHRILL_ENABLE_JIT)
+    list(APPEND bluetooth_args jit)
+  endif()
+  if(ATHRILL_ENABLE_POLL_FAST_FORWARD)
+    list(APPEND bluetooth_args poll)
+  endif()
+  if(ATHRILL_ENABLE_MULTI_INSTANCE)
+    list(APPEND bluetooth_args snapshot)
+  endif()
+  add_test(NAME bluetooth COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/bluetooth/run.py"
+    ${bluetooth_args})
   if(ATHRILL_ENABLE_POLL_FAST_FORWARD)
     set(poll_args $<TARGET_FILE:athrill3> "${ATHRILL_DEVICE_DIR}/boards/esp32s3/esp32s3.dtb")
     if(ATHRILL_ENABLE_JIT)
