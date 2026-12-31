@@ -34,7 +34,7 @@ if(NOT EXISTS "${ATHRILL_DEVICE_DIR}/boards/esp32s3/esp32s3.dtb")
 endif()
 set(XTENSA_TESTING ${BUILD_TESTING})
 set(BUILD_TESTING OFF)	# its own tests run in its own checkout
-if(XTENSA_TESTING AND ATHRILL_ENABLE_MULTI_INSTANCE)
+if(XTENSA_TESTING AND ATHRILL_ENABLE_MULTI_INSTANCE AND NOT DEFINED ATHRILL_DEVICE_BUILD_BUS)
   set(ATHRILL_DEVICE_BUILD_BUS ON)	# test/bluetooth
 endif()
 add_subdirectory("${ATHRILL_DEVICE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/athrill-device")
@@ -186,6 +186,8 @@ if(BUILD_TESTING)
     endif()
     add_test(NAME bluetooth-bus COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/bluetooth/bus.py"
       ${bus_args})
+  elseif(ATHRILL_ENABLE_MULTI_INSTANCE)
+    message(WARNING "bluetooth-bus is NOT registered: configure with -DATHRILL_DEVICE_BUILD_BUS=ON")
   endif()
   if(ATHRILL_ENABLE_POLL_FAST_FORWARD)
     set(poll_args $<TARGET_FILE:athrill3> "${ATHRILL_DEVICE_DIR}/boards/esp32s3/esp32s3.dtb")
