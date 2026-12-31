@@ -101,20 +101,15 @@ The console, the clocks, the interrupts and the snapshots are the same as withou
 
 Calculations, branches, loops, calls with the register window, and loads and stores of memory are translated. The other instructions, such as most of the floating point and all accesses to devices, run in C as before. Code is translated when it has been reached 16 times (`DEVICE_CONFIG_XTENSA_JIT_AFTER`). `DEVICE_CONFIG_XTENSA_JIT_REPORT 1` prints at the end how much ran where. The JIT is tested on macOS and Linux, not on Windows.
 
-### Fast-forward of polling loops
+### Faster: waiting loops
 
-Build with `-DATHRILL_ENABLE_POLL_FAST_FORWARD=ON` and set `DEVICE_CONFIG_POLL_FAST_FORWARD 1` in `device_config.txt`.
-Both are off by default. The setting works independently of the JIT and tick skip. A setting for an option missing
-from the build gives a warning.
+A program often waits in a loop that reads a register of the UART until there is room for the next character. Athrill can count the turns of such a loop at once, up to the next moment at which something can change. Build with `-DATHRILL_ENABLE_POLL_FAST_FORWARD=ON` and add to `device_config.txt`:
 
-When the program waits for a stable register such as the UART FIFO count, the simulator runs one turn in C.
-If all registers are back as they were and the turn only read, calculated and jumped, it counts whole turns up to
-the next event, the end of the batch or the clock up to which the core may read devices. This works with both cores
-running in turn. `DEBUG_FUNC_PARALLEL_CORES 1` with two cores disables it and gives a warning.
+```text
+DEVICE_CONFIG_POLL_FAST_FORWARD 1
+```
 
-`POLL FAST FORWARD loops=… clocks=…` on stderr gives the number of times turns were counted at once and their
-total in simulation clocks. A snapshot can be restored with the setting on or off. CTest `poll`, `batches-poll`
-and `snapshot-poll` compare the results. See [Athrill's rules](https://github.com/toppers/athrill/blob/master/docs/poll-fast-forward.md).
+Both are off by default, and it works with and without the JIT. The console, the clocks, the interrupts and the snapshots are the same as without it; a snapshot can be restored with the setting on or off. The tests `poll`, `batches-poll` and `snapshot-poll` compare them, also while both cores run. At the end `POLL FAST FORWARD loops=… clocks=…` on stderr says how often it counted and how many clocks of the simulation. [Which loops, and why the results are the same](https://github.com/toppers/athrill/blob/master/docs/poll-fast-forward.md).
 
 ## The mask ROM and the flash
 
