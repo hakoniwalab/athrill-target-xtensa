@@ -70,3 +70,6 @@ Testing/
 # Athrill and the Python tools
 __pycache__/
 log.txt
+
+# tools/hako.py
+/.hako/

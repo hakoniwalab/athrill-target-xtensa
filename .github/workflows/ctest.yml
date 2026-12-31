@@ -61,3 +61,5 @@ jobs:
           cmake --build build --parallel 4
       - name: Test
         run: ctest --test-dir build --output-on-failure
+      - name: The build tool's tests
+        run: $(command -v python3 || command -v python) athrill-target-xtensa/tools/test_hako.py
