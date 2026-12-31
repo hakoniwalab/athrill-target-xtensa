@@ -16,6 +16,9 @@
 #ifdef ATHRILL_ENABLE_JIT
 #include "xtensa_jit.h"
 #endif
+#ifdef ATHRILL_ENABLE_POLL_FAST_FORWARD
+#include "poll_fast_forward.h"
+#endif
 
 /* On to the clock of the core's next cycle, not before next. After a change of the rate a core that was ahead waits. */
 static void begin_cycle(const TargetCoreType *core, XtensaCpuClock *time, uint64 next)
@@ -59,6 +62,9 @@ static Std_ReturnType run(CpuType *cpu, CoreIdType id, uint64 max_clocks, uint64
 	Std_ReturnType err;
 
 	*end = CpuBatchEnd_CLOCKS;
+#ifdef ATHRILL_ENABLE_POLL_FAST_FORWARD
+	device->poll_stop = FALSE;
+#endif
 	while (*clock != last) {
 		begin_cycle(core, &time, *clock + 1U);
 		if (core->is_halt && !sleep_until_event(core, &time, last)) {
@@ -84,6 +90,11 @@ static Std_ReturnType run(CpuType *cpu, CoreIdType id, uint64 max_clocks, uint64
 		}
 #else
 		err = cpu_supply_clock_for(cpu, id);
+#endif
+#ifdef ATHRILL_ENABLE_POLL_FAST_FORWARD
+		if (device->poll_stop && !device->tick_now && err == STD_E_OK) {
+			err = poll_fast_forward(cpu, id, &time, last, clock);
+		}
 #endif
 		if (err == XTENSA_E_ORDER) {
 			(*clock)--;

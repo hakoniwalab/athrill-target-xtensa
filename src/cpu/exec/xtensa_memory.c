@@ -78,6 +78,9 @@ Std_ReturnType xtensa_load(TargetCoreType *core, uint32 address, uint32 size, ui
 	if (!in_order()) {
 		return XTENSA_E_ORDER;
 	}
+#ifdef ATHRILL_ENABLE_POLL_FAST_FORWARD
+	virtual_cpu.target_state.device.live_read = TRUE;
+#endif
 	if (size == 4U) {
 		err = bus_get_data32(core->core_id, address, value);
 	}

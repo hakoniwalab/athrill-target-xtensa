@@ -42,6 +42,10 @@ typedef struct TargetDeviceState {
 	std_bool destroy_registered;
 	std_bool has_plugins;
 	std_bool tick_now;		/* something has changed: the devices need a tick at the next clock */
+#ifdef ATHRILL_ENABLE_POLL_FAST_FORWARD
+	std_bool poll_stop;		/* a stable read: look for a loop in this batch */
+	std_bool live_read;		/* a read outside host memory without a promise of stability */
+#endif
 	std_bool can_skip;		/* what they said last */
 	uint64 next_tick;		/* the clock of their next event */
 	std_bool reset_system;		/* a device asked for it: at the next clock */

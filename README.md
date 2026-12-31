@@ -101,6 +101,21 @@ The console, the clocks, the interrupts and the snapshots are the same as withou
 
 Calculations, branches, loops, calls with the register window, and loads and stores of memory are translated. The other instructions, such as most of the floating point and all accesses to devices, run in C as before. Code is translated when it has been reached 16 times (`DEVICE_CONFIG_XTENSA_JIT_AFTER`). `DEVICE_CONFIG_XTENSA_JIT_REPORT 1` prints at the end how much ran where. The JIT is tested on macOS and Linux, not on Windows.
 
+### Fast-forward of polling loops
+
+Build with `-DATHRILL_ENABLE_POLL_FAST_FORWARD=ON` and set `DEVICE_CONFIG_POLL_FAST_FORWARD 1` in `device_config.txt`.
+Both are off by default. The setting works independently of the JIT and tick skip. A setting for an option missing
+from the build gives a warning.
+
+When the program waits for a stable register such as the UART FIFO count, the simulator runs one turn in C.
+If all registers are back as they were and the turn only read, calculated and jumped, it counts whole turns up to
+the next event, the end of the batch or the clock up to which the core may read devices. This works with both cores
+running in turn. `DEBUG_FUNC_PARALLEL_CORES 1` with two cores disables it and gives a warning.
+
+`POLL FAST FORWARD loops=… clocks=…` on stderr gives the number of times turns were counted at once and their
+total in simulation clocks. A snapshot can be restored with the setting on or off. CTest `poll`, `batches-poll`
+and `snapshot-poll` compare the results. See [Athrill's rules](https://github.com/toppers/athrill/blob/master/docs/poll-fast-forward.md).
+
 ## The mask ROM and the flash
 
 The ROM is Espressif's and not part of this repository. `esp32s3_rev0_rom.elf` is in [esp-rom-elfs](https://github.com/espressif/esp-rom-elfs/releases); its data has to be moved to where the ROM has it:
