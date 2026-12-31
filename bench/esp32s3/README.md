@@ -1,6 +1,6 @@
 # Speed of ESP32-S3 emulators
 
-`run.py` times three calculations and the start of AtomVM on Athrill with its JIT and its interpreter, and, if you name
+`run.py` times three calculations and the start of AtomVM on Athrill with its two ways to go faster, and, if you name
 them, on [esp-emulator](https://github.com/espressif/esp-emulator) and
 [esp32sim](https://github.com/mikroverk/esp32sim). It prints the clocks and results, then two timing tables in Markdown.
 
@@ -30,7 +30,8 @@ for name in athrill athrill-device sljit; do
 done
 
 cmake -S athrill-target-xtensa -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
-  -DATHRILL_ENABLE_JIT=ON -DATHRILL_DEVICE_ENABLE_TICK_SKIP=ON -DATHRILL_SOURCE_DIR=$PWD/athrill \
+  -DATHRILL_ENABLE_JIT=ON -DATHRILL_ENABLE_POLL_FAST_FORWARD=ON -DATHRILL_DEVICE_ENABLE_TICK_SKIP=ON \
+  -DATHRILL_SOURCE_DIR=$PWD/athrill \
   -DATHRILL_DEVICE_DIR=$PWD/athrill-device -DATHRILL_SLJIT_DIR=$PWD/sljit
 cmake --build build --parallel 4
 ```
@@ -93,17 +94,20 @@ calculations. `--rounds 1 --max-load 99` is a quick try on a busy computer.
   divided by the difference in clocks leaves out the start and the end of the process. At 240 MHz Athrill
   counts one clock per instruction here.
 - All emulators must print the same result. The runner prints each clock count. It stops if a count changes
-  between rounds or the two Athrill modes disagree. If another emulator counts different clocks, the runner
+  between rounds or Athrill's settings disagree. If another emulator counts different clocks, the runner
   says so and uses Athrill's instruction count for every column.
 - The emulators run in turn, five rounds after one that does not count. Each round starts with the next emulator.
   The tables show the median and, in parentheses, the least.
 - One more process stays busy during the measurement. esp-emulator sleeps between its steps to keep the pace
   of the chip. Without a busy neighbour the computer can lower its clock then, and esp-emulator can look slower.
 - The runner refuses to start while the load average is above 2. Each emulator has a 120-second wall time limit.
-- Both Athrill columns use two cores, `test/board/memory.txt`, `DEVICE_CPU_FREQ 240`, `DEBUG_FUNC_ENABLE_SKIP_CLOCK 1`
-  and `DEVICE_CONFIG_DEVICE_TICK_SKIP 1`. The JIT column sets `DEVICE_CONFIG_XTENSA_JIT 1`. The first round also
-  sets `DEVICE_CONFIG_XTENSA_JIT_REPORT 1` to check that the JIT ran native instructions. Every run has to say that
-  tick skipping is on.
-- For AtomVM all four must print `hello_world`, the return value `ok` and the termination message. esp-emulator
+- The three columns of Athrill are the same program with other settings: `DEVICE_CONFIG_XTENSA_JIT` and
+  `DEVICE_CONFIG_POLL_FAST_FORWARD`, which counts the turns of a loop that waits for the UART at once
+  ([how](https://github.com/toppers/athrill/blob/master/docs/poll-fast-forward.md)). All use two cores, `test/board/memory.txt`, `DEVICE_CPU_FREQ 240`, `DEBUG_FUNC_ENABLE_SKIP_CLOCK 1`
+  and `DEVICE_CONFIG_DEVICE_TICK_SKIP 1`. The row "the same, with every tick" is the start of
+  AtomVM without the tick skip. The first round also
+  sets `DEVICE_CONFIG_XTENSA_JIT_REPORT 1` to check that the JIT ran native instructions. Every run has to say
+  whether tick skipping and the fast-forward are on.
+- For AtomVM all of them must print `hello_world`, the return value `ok` and the termination message. esp-emulator
   and esp32sim stop at the message. Athrill runs to 130 million simulation clocks, just past the message.
   AtomVM itself selects 160 MHz.

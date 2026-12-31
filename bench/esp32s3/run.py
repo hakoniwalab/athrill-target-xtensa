@@ -30,8 +30,10 @@ ROOT = HERE.parents[1]
 PROGRAMS = [("tables", 100, 8000), ("chain", 40000, 3300000), ("calls", 100, 9000)]
 STARTED = "AtomVM application terminated"
 START_CLOCKS = 130000000  # just past the end of hello_world at 240 MHz, for athrill3
+FAST = "Athrill, JIT and fast-forward"
 JIT = "Athrill, JIT"
 INTERPRETER = "Athrill, interpreter"
+ATHRILL = (FAST, JIT, INTERPRETER)
 
 
 def build(args, work, program, rounds):
@@ -61,7 +63,7 @@ def cpu_time():
     return usage.ru_utime + usage.ru_stime
 
 
-def run(name, command, work, until):
+def run(name, command, work, until, skip=True):
     """Only this child is reaped between the two readings. A timeout kills and reaps it too."""
     before = cpu_time()
     try:
@@ -72,10 +74,12 @@ def run(name, command, work, until):
     seconds = cpu_time() - before
     text = result.stdout.decode("latin-1").replace("\r", "")
     # athrill3 exits with status 1 at its clock limit. The other two stop at the marker.
-    if name in (JIT, INTERPRETER):
+    if name in ATHRILL:
         stopped = result.returncode == 1 and "EXIT for timeout(" in text
-        if "device tick skipping on" not in text:
-            sys.exit(f"{name}: tick skipping is off. Build athrill3 as in the benchmark README.")
+        for setting, wanted, sign in (("tick skipping", skip, "device tick skipping on"),
+                                      ("fast-forward", name == FAST, "POLL FAST FORWARD loops=")):
+            if wanted != (sign in text):
+                sys.exit(f"{name}: {setting} is {'off' if wanted else 'on'}. Build athrill3 as in the benchmark README.")
     else:
         stopped = result.returncode == 0
     if not stopped or "ESP-ROM:esp32s3" not in text or until not in text:
@@ -85,13 +89,14 @@ def run(name, command, work, until):
 
 def emulators(args, work):
     """name -> function (flash image, clocks, text at the end, report) -> command"""
-    def athrill(jit):
+    def athrill(jit, poll=0, skip=1):
         def command(flash, clocks, until, report):
             config = work / "device_config.txt"
             config.write_text(f"DEVICE_CONFIG_DEVICE_TREE {os.path.relpath(args.board, work)}\n"
                               f"DEVICE_CONFIG_FLASH_main {os.path.relpath(flash, work)}\n"
                               "DEVICE_CPU_FREQ 240\nDEBUG_FUNC_ENABLE_SKIP_CLOCK 1\n"
-                              f"DEVICE_CONFIG_XTENSA_JIT {jit}\nDEVICE_CONFIG_DEVICE_TICK_SKIP 1\n"
+                              f"DEVICE_CONFIG_XTENSA_JIT {jit}\nDEVICE_CONFIG_DEVICE_TICK_SKIP {skip}\n"
+                              f"DEVICE_CONFIG_POLL_FAST_FORWARD {poll}\n"
                               f"DEVICE_CONFIG_XTENSA_JIT_REPORT {int(report)}\n")
             return [args.athrill, "-c2", "-m", ROOT / "test/board/memory.txt", "-d", config, f"-t{clocks}", rom]
         return command
@@ -101,7 +106,8 @@ def emulators(args, work):
                    stdout=subprocess.DEVNULL)
     settings = work / "esp-emu.json"
     settings.write_text('{"autoupdate": false}\n')
-    found = {JIT: athrill(1), INTERPRETER: athrill(0)}
+    found = {FAST: athrill(1, 1), JIT: athrill(1), INTERPRETER: athrill(0)}
+    all_ticks = {FAST: athrill(1, 1, 0), JIT: athrill(1, 0, 0), INTERPRETER: athrill(0, 0, 0)}
     if args.esp_emu:
         found["esp-emulator"] = lambda flash, clocks, until, report: [
             args.esp_emu, "--config", settings, "--chip", "esp32s3", "--rom", args.rom, "--firmware", flash,
@@ -110,13 +116,13 @@ def emulators(args, work):
         found["esp32sim"] = lambda flash, clocks, until, report: [
             args.esp32sim, "--chip", "s3", "--boot", "rom", "--rom", args.rom, "--flash-image", flash,
             "--console", "uart0", "--no-dump", "--max-seconds", "60", "--timeout", "120s", "--exit-on", until]
-    return found
+    return found, all_ticks
 
 
 def check_jit(name, text):
     report = re.search(r"XTENSA JIT: (\d+) blocks, (\d+) native", text)
-    if name == JIT and (not report or not all(map(int, report.groups()))):
-        sys.exit("Athrill, JIT: no native instructions in the report. Was athrill3 built with the JIT?")
+    if name in (FAST, JIT) and (not report or not all(map(int, report.groups()))):
+        sys.exit(f"{name}: no native instructions in the report. Was athrill3 built with the JIT?")
     if name == INTERPRETER and report:
         sys.exit("Athrill, interpreter: the JIT is on")
 
@@ -129,9 +135,9 @@ def check_result(answers, name, key, text):
     answer = int(clocks, 16), result
     if answers.setdefault((name, *key), answer) != answer:
         sys.exit(f"{name}, {key}: clocks or result changed between rounds")
-    reference = answers[(JIT, *key)]
-    if result != reference[1] or (name == INTERPRETER and answer != reference):
-        sys.exit(f"{name}, {key}: {answer} differs from Athrill, JIT {reference}")
+    reference = answers[(FAST, *key)]
+    if result != reference[1] or (name in ATHRILL and answer != reference):
+        sys.exit(f"{name}, {key}: {answer} differs from {FAST} {reference}")
 
 
 def git(directory):
@@ -164,7 +170,7 @@ def show_results(answers, names):
         for rounds in (short, long):
             clocks = [answers[name, p, rounds][0] for name in names]
             different |= len(set(clocks)) > 1
-            result = answers[JIT, p, rounds][1]
+            result = answers[FAST, p, rounds][1]
             print(f"| {program} | {rounds} | {result} | " + " | ".join(map(str, clocks)) + " |")
     if different:
         print("\nThe emulators count different clocks. All times per instruction use Athrill's count.")
@@ -174,7 +180,7 @@ def show_results(answers, names):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--athrill", type=Path, required=True, help="athrill3, built with the JIT and tick skipping")
+    parser.add_argument("--athrill", type=Path, required=True, help="athrill3, built with the JIT, the fast-forward and tick skipping")
     parser.add_argument("--board", type=Path, required=True, help="esp32s3.dtb of athrill-device")
     parser.add_argument("--rom", type=Path, required=True, help="esp32s3_rev0_rom.elf")
     parser.add_argument("--atomvm", type=Path, help="flash image with AtomVM and hello_world")
@@ -203,7 +209,7 @@ def main():
         sys.exit(f"The load average is {before[0]:.1f}. Stop other work first, or see --max-load.")
     with tempfile.TemporaryDirectory(dir=HERE) as directory, busy_neighbour():
         work = Path(directory)
-        who = emulators(args, work)
+        who, all_ticks = emulators(args, work)
         names = list(who)
         images = {(p, rounds): build(args, work, p, rounds) for p, (_, *lengths) in enumerate(PROGRAMS) for rounds in lengths}
         times, answers = {}, {}
@@ -211,7 +217,7 @@ def main():
             for name in names[turn % len(names):] + names[:turn % len(names)]:
                 for key, image in images.items():
                     # Leave time for boot and the UART. WAITI lets athrill3 skip to the next timer.
-                    clocks = 1 << 30 if not turn else 9000000 + answers[(JIT, *key)][0]
+                    clocks = 1 << 30 if not turn else 9000000 + answers[(FAST, *key)][0]
                     command = who[name](image, clocks, "DONE", not turn)
                     seconds, text = run(name, command, work, "DONE")
                     if not turn:
@@ -219,19 +225,25 @@ def main():
                     check_result(answers, name, key, text)
                     if turn:
                         times.setdefault((name, *key), []).append(seconds)
-                if args.atomvm:
-                    command = who[name](args.atomvm, START_CLOCKS, STARTED, not turn)
-                    seconds, text = run(name, command, work, STARTED)
+                for key, commands in (("start", who), ("start, all ticks", all_ticks)):
+                    if not args.atomvm or name not in commands:
+                        continue
+                    command = commands[name](args.atomvm, START_CLOCKS, STARTED, not turn)
+                    seconds, text = run(name, command, work, STARTED, commands is who)
                     if not turn:
                         check_jit(name, text)
                     if not re.search(r"^hello_world\nAtomVM finished with return value: ok\n.*AtomVM application terminated", text, re.M):
                         sys.exit(f"{name}: no successful hello_world\n{text[-2000:]}")
+                    if name in ATHRILL:  # the console is the same with every setting
+                        console = text[text.index("ESP-ROM"):text.index(STARTED)]
+                        if answers.setdefault("start", console) != console:
+                            sys.exit(f"{name}, {key}: another console")
                     if turn:
-                        times.setdefault((name, "start"), []).append(seconds)
+                        times.setdefault((name, key), []).append(seconds)
     after = os.getloadavg()
     rows, lengths = [], []
     for p, (program, short, long) in enumerate(PROGRAMS):
-        clocks = answers[JIT, p, long][0] - answers[JIT, p, short][0]
+        clocks = answers[FAST, p, long][0] - answers[FAST, p, short][0]
         if clocks <= 0:
             sys.exit(f"{program}: the long run must take more clocks than the short one")
         lengths.append(f"{program} {clocks / 1e6:.0f} M")
@@ -249,7 +261,8 @@ def main():
     table("ns per instruction", "CPU time per instruction", rows, names, 2)
     if args.atomvm:
         table("seconds", "CPU time from power on to the end of AtomVM's hello_world",
-              [("AtomVM start", [[how(times[name, "start"]) for how in (median, min)] for name in names])], names, 3)
+              [(row, [[how(times[name, key]) for how in (median, min)] if (name, key) in times else None for name in names])
+               for row, key in (("AtomVM start", "start"), ("the same, with every tick", "start, all ticks"))], names, 3)
 
 
 if __name__ == "__main__":
