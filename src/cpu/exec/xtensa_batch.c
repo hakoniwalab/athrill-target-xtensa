@@ -13,6 +13,9 @@
 #include "cpuemu_ops.h"
 #include "std_cpu_ops.h"
 #include "xtensa_exec.h"
+#ifdef ATHRILL_ENABLE_JIT
+#include "xtensa_jit.h"
+#endif
 
 /* On to the clock of the core's next cycle, not before next. After a change of the rate a core that was ahead waits. */
 static void begin_cycle(const TargetCoreType *core, XtensaCpuClock *time, uint64 next)
@@ -68,7 +71,20 @@ static Std_ReturnType run(CpuType *cpu, CoreIdType id, uint64 max_clocks, uint64
 		*clock = time.clock;
 		core->clock = time.cycles;
 		core->event_test = time.cycles;
+#ifdef ATHRILL_ENABLE_JIT
+		uint64 done = 0U;
+
+		err = STD_E_OK;
+		if (device->jit != NULL && !core->is_halt && core->clock < core->event_clock
+			&& core->reg.pc != cpu->halt.idle_pc) {
+			err = xtensa_jit_run(cpu, id, &time, last, clock, &done);
+		}
+		if (done == 0U && err == STD_E_OK) {
+			err = cpu_supply_clock_for(cpu, id);
+		}
+#else
 		err = cpu_supply_clock_for(cpu, id);
+#endif
 		if (err == XTENSA_E_ORDER) {
 			(*clock)--;
 			*end = CpuBatchEnd_ORDER;

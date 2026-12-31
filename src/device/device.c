@@ -13,6 +13,9 @@
 #include "std_device_ops.h"
 #include "std_errno.h"
 #include "xtensa_exec.h"
+#ifdef ATHRILL_ENABLE_JIT
+#include "xtensa_jit.h"
+#endif
 #include <string.h>
 #include "esp32s3.h"
 #include "xtensa_state.h"
@@ -60,6 +63,9 @@ void target_cpu_state(const AthrillStateParts *parts)
 	uint32 i;
 
 	if (parts->mode == ATHRILL_STATE_LOADED) {
+#ifdef ATHRILL_ENABLE_JIT
+		xtensa_jit_clear(device);
+#endif
 		cpu->current_core = &cpu->cores[0];
 		for (i = 0U; i < cpu->core_id_num; i++) {
 			xtensa_core_loaded(&cpu->cores[i].core, athrill_esp32s3_intmtx_lines(&device->intmtx, i));
@@ -195,6 +201,9 @@ void device_init(CpuType *cpu, DeviceClockType *clock)
 	(void)snprintf(device->machine_index, sizeof(device->machine_index), "%u", athrill_machine_index(device->machine));
 #endif
 	count_instructions(device);
+#ifdef ATHRILL_ENABLE_JIT
+	xtensa_jit_init(device);
+#endif
 	if (!esp32s3_share_memory(device)) {
 		xtensa_device_fail(device);
 		return;

@@ -34,6 +34,7 @@ typedef struct {
 typedef struct TargetDeviceState {
 	std_bool failed;		/* the devices could not be made: the core asks for it */
 	std_bool print_instructions;
+	struct XtensaJitState *jit;
 	void *machine;
 	char machine_index[12];
 	/* The board of the Devicetree; NULL: there is none */

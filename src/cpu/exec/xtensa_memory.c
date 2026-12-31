@@ -2,6 +2,9 @@
  * Loads and stores, and the instructions with their decode cache.
  */
 #include "xtensa_exec.h"
+#ifdef ATHRILL_ENABLE_JIT
+#include "xtensa_jit.h"
+#endif
 #include "bus.h"
 #include "cpu.h"
 #include "cpuemu_ops.h"
@@ -96,6 +99,9 @@ Std_ReturnType xtensa_store(TargetCoreType *core, uint32 address, uint32 size, u
 
 	if (memory != NULL) {
 		memcpy(memory, &value, size);
+#ifdef ATHRILL_ENABLE_JIT
+		xtensa_jit_written(&virtual_cpu.target_state.device, memory, size);
+#endif
 		return STD_E_OK;
 	}
 	if (!in_order()) {
@@ -113,6 +119,12 @@ Std_ReturnType xtensa_store(TargetCoreType *core, uint32 address, uint32 size, u
 	if (err != STD_E_OK) {
 		return no_memory(core, XTENSA_CAUSE_STORE_PROHIBITED, "store to an address without memory or device", address);
 	}
+#ifdef ATHRILL_ENABLE_JIT
+	if (virtual_cpu.target_state.device.jit != NULL
+		&& mpu_get_host_memory(core->core_id, address, size, TRUE, &memory) == STD_E_OK) {
+		xtensa_jit_written(&virtual_cpu.target_state.device, memory, size);
+	}
+#endif
 	return STD_E_OK;
 }
 

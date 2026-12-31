@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Restores test programs at many moments, and compares every file of the next save and what comes on the console.
 
-Usage: test/snapshot/run.py <athrill3> <name in RUNS> <0 or 1: clock skipping>
+Usage: test/snapshot/run.py <athrill3> <name in RUNS> <0 or 1: clock skipping> [jit <interpreter>]
 """
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
@@ -92,10 +92,11 @@ def files(folder):
 
 
 class Sweep:
-    def __init__(self, athrill, name, skip, work):
+    def __init__(self, athrill, name, skip, work, interpreter=None):
         self.athrill = athrill
         self.work = work
         self.plan = RUNS[name]
+        self.interpreter = interpreter
         self.configs = []
         for i, (program, _, board, frequency) in enumerate(self.plan["machines"]):
             config = work / f"config{i}.txt"
@@ -105,12 +106,13 @@ class Sweep:
                 subprocess.run([sys.executable, "-B", TEST.parent / "tools/esp32s3_image.py",
                                 TEST / f"{program}.elf", image], check=True)
                 tree += f"DEVICE_CONFIG_FLASH_main {image.as_posix()}\n"
-            config.write_text(f"{tree}DEVICE_CPU_FREQ {frequency}\nDEBUG_FUNC_ENABLE_SKIP_CLOCK {skip}\n")
+            jit = "DEVICE_CONFIG_XTENSA_JIT 1\n" if interpreter else ""
+            config.write_text(f"{tree}DEVICE_CPU_FREQ {frequency}\nDEBUG_FUNC_ENABLE_SKIP_CLOCK {skip}\n{jit}")
             self.configs.append(config)
 
-    def run(self, name, saves, restore=None):
+    def run(self, name, saves, restore=None, executable=None):
         """The console of each machine"""
-        command = [self.athrill, "--max-delay-usec", "1"]
+        command = [executable or self.athrill, "--max-delay-usec", "1"]
         if restore:
             command += ["--restore", restore]
         for time, folder in saves:
@@ -181,7 +183,22 @@ class Sweep:
         for start, count in self.plan["stretches"]:
             restores.update((time, time + 1) for time in range(start, start + count))
         moments = sorted({*restores, *restores.values(), end})
-        whole = self.run("whole", [(time, self.work / f"at-{time}") for time in moments])
+        saves = [(time, self.work / f"at-{time}") for time in moments]
+        if self.interpreter:
+            reference = self.run("interpreter", saves, executable=self.interpreter)
+            # Keep only the digests while the JIT makes the same saves.
+            expected = {}
+            for time, folder in saves:
+                expected[time] = {key: hashlib.sha256(data).digest() for key, data in files(folder).items()}
+                shutil.rmtree(folder)
+        whole = self.run("whole", saves)
+        if self.interpreter:
+            if whole != reference:
+                raise SystemExit("JIT console differs from the interpreter")
+            for time, folder in saves:
+                actual = {key: hashlib.sha256(data).digest() for key, data in files(folder).items()}
+                if actual != expected[time]:
+                    raise SystemExit(f"JIT save at {time} differs from the interpreter")
         hits = set()
         for time in moments:
             look((self.work / f"at-{time}/0/cpu.bin").read_bytes(), hits)
@@ -198,7 +215,8 @@ class Sweep:
 def main():
     athrill, name, skip = str(pathlib.Path(sys.argv[1]).resolve()), sys.argv[2], sys.argv[3]
     with tempfile.TemporaryDirectory(dir=pathlib.Path.cwd()) as folder:
-        Sweep(athrill, name, skip, pathlib.Path(folder)).sweep(name)
+        interpreter = pathlib.Path(sys.argv[5]).resolve() if sys.argv[4:5] == ["jit"] else None
+        Sweep(athrill, name, skip, pathlib.Path(folder), interpreter).sweep(name)
 
 
 if __name__ == "__main__":

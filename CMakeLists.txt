@@ -53,6 +53,7 @@ set(XTENSA_INCLUDES
     "${ATHRILL_TARGET_SOURCE_DIR}/cpu" "${ATHRILL_TARGET_SOURCE_DIR}/cpu/config"
     "${ATHRILL_TARGET_SOURCE_DIR}/cpu/decoder" "${ATHRILL_TARGET_SOURCE_DIR}/cpu/exec"
     "${ATHRILL_TARGET_SOURCE_DIR}/device" "${ATHRILL_DEVICE_DIR}/include"
+    "${ATHRILL_TARGET_SOURCE_DIR}/cpu/jit"
     "${ATHRILL_TARGET_SOURCE_DIR}/debugger/interaction/inc")
 function(xtensa_target name)
   athrill_apply_common_settings(${name})
@@ -87,7 +88,10 @@ set(XTENSA_CPU_SOURCES
   src/cpu/exec/xtensa_system.c
   src/cpu/exec/xtensa_window.c
   src/cpu/xtensa_state.c)
-add_library(athrill_xtensa_cpu STATIC ${XTENSA_CPU_SOURCES} "${ATHRILL_SRC_DIR}/lib/dbg_log.c")
+if(ATHRILL_ENABLE_JIT)
+  list(APPEND XTENSA_CPU_SOURCES src/cpu/jit/xtensa_jit.c src/cpu/jit/xtensa_jit_emit.c)
+endif()
+add_library(athrill_xtensa_cpu STATIC ${XTENSA_CPU_SOURCES} ${ATHRILL_JIT_SOURCES} "${ATHRILL_SRC_DIR}/lib/dbg_log.c")
 xtensa_target(athrill_xtensa_cpu)
 
 set(XTENSA_DEVICE_SOURCES
@@ -142,6 +146,16 @@ if(BUILD_TESTING)
 
   add_test(NAME batches COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/test_batches.py"
     $<TARGET_FILE:athrill3> "${ATHRILL_DEVICE_DIR}/boards/esp32s3/esp32s3.dtb")
+  if(ATHRILL_ENABLE_JIT)
+    add_test(NAME batches-jit COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/test_batches.py"
+      $<TARGET_FILE:athrill3> "${ATHRILL_DEVICE_DIR}/boards/esp32s3/esp32s3.dtb" jit)
+    add_executable(jit_diff_test test/jit_diff_test.c src/device/esp32s3_memory.c src/device/xtensa_cpu_clock.c)
+    xtensa_target(jit_diff_test)
+    target_compile_options(jit_diff_test PRIVATE -Wall -Wextra)
+    target_link_libraries(jit_diff_test PRIVATE athrill_xtensa_cpu)
+    add_test(NAME jit-diff COMMAND jit_diff_test)
+    set_tests_properties(jit-diff PROPERTIES TIMEOUT 20)
+  endif()
 
   # With the ROM, which is not part of this repository: README.md
   set(XTENSA_ESP32S3_ROM "" CACHE FILEPATH "esp32s3_rev0_rom.elf, for the test boot")
@@ -170,10 +184,23 @@ if(BUILD_TESTING)
 
   if(ATHRILL_ENABLE_MULTI_INSTANCE)
     set(snapshot "${CMAKE_CURRENT_SOURCE_DIR}/test/snapshot")
+    if(ATHRILL_ENABLE_JIT)
+      # The manifest identifies the device settings. Run the interpreter with
+      # the same settings, using device startup compiled without the JIT.
+      add_executable(snapshot_interpreter "${ATHRILL_MAIN_ENTRY_SOURCE}" src/device/device.c)
+      xtensa_target(snapshot_interpreter)
+      target_compile_options(snapshot_interpreter PRIVATE -UATHRILL_ENABLE_JIT)
+      target_link_libraries(snapshot_interpreter PRIVATE ${XTENSA_EXECUTABLE_LIBRARIES})
+      target_include_directories(snapshot_interpreter PRIVATE "${ATHRILL_SRC_DIR}/device/peripheral/target")
+    endif()
     foreach(skip 0 1)
       foreach(run cores core1 reset lines clock parts two-machines)
         add_test(NAME snapshot-${run}-skip-${skip} COMMAND "${Python3_EXECUTABLE}" -B "${snapshot}/run.py"
           $<TARGET_FILE:athrill3> ${run} ${skip})
+        if(ATHRILL_ENABLE_JIT AND skip EQUAL 1)
+          add_test(NAME snapshot-jit-${run} COMMAND "${Python3_EXECUTABLE}" -B "${snapshot}/run.py"
+            $<TARGET_FILE:athrill3> ${run} ${skip} jit $<TARGET_FILE:snapshot_interpreter>)
+        endif()
       endforeach()
       if(XTENSA_ESP32S3_ROM AND XTENSA_ATOMVM_FLASH)
         add_test(NAME snapshot-atomvm-skip-${skip} COMMAND "${Python3_EXECUTABLE}" -B "${snapshot}/atomvm.py"

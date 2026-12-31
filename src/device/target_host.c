@@ -11,6 +11,9 @@
 #include "esp32s3.h"
 #include "esp32s3_memory.h"
 #include "mpu.h"
+#ifdef ATHRILL_ENABLE_JIT
+#include "xtensa_jit.h"
+#endif
 #ifdef ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE
 #include "machine/machine_state.h"
 #include "target_console_input.h"
@@ -233,6 +236,15 @@ static sint32 memory_write(void *context, uint64 address, const void *data, uint
 		if (bus_put_data8(0U, (AthrillAddrType)(address + i), bytes[i]) != STD_E_OK) {
 			return -1;
 		}
+#ifdef ATHRILL_ENABLE_JIT
+		/* A transfer crossing regions can reach RAM one byte at a time. */
+		XtensaDeviceState *device = context;
+		uint8 *memory;
+
+		if (device->jit != NULL && mpu_get_host_memory(0U, (AthrillAddrType)(address + i), 1U, TRUE, &memory) == STD_E_OK) {
+			xtensa_jit_written(device, memory, 1U);
+		}
+#endif
 	}
 	return 0;
 }

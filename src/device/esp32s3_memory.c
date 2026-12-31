@@ -7,6 +7,9 @@
 #include "cpu.h"
 #include "device_state.h"
 #include "mpu.h"
+#ifdef ATHRILL_ENABLE_JIT
+#include "xtensa_jit.h"
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -107,5 +110,8 @@ std_bool esp32s3_device_write(uint32 address, const void *data, uint32 size)
 		return FALSE;
 	}
 	memcpy(region->data + (address - region->start), data, size);
+#ifdef ATHRILL_ENABLE_JIT
+	xtensa_jit_written(&virtual_cpu.target_state.device, region->data + (address - region->start), size);
+#endif
 	return TRUE;
 }

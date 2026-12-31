@@ -14,6 +14,12 @@
  */
 extern const XtensaExecutor xtensa_executors[XTENSA_INSTRUCTION_NUM];
 
+#ifdef ATHRILL_ENABLE_JIT
+#define XTENSA_SR_SAR 3
+#define XTENSA_SR_CCOUNT 234
+void xtensa_report_stop(const TargetCoreType *core, const XtensaDecodedInstruction *entry);
+#endif
+
 /* EXCCAUSE */
 #define XTENSA_CAUSE_ILLEGAL 0U
 #define XTENSA_CAUSE_SYSCALL 1U
