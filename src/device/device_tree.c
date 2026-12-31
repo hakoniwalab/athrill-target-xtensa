@@ -1,6 +1,7 @@
 #include "device_tree.h"
 #include "cpu.h"
 #include "cpu_config.h"
+#include "cpuemu_ops.h"
 #include "esp32s3.h"
 #include "mpu.h"
 #include "target_host.h"
@@ -83,6 +84,9 @@ void xtensa_board_build(XtensaDeviceState *device)
 		.maximum_dtb_size = MAX_DTB_SIZE,
 	};
 	AthrillDeviceHostValue tick_skip = { .key = ATHRILL_DEVICE_TICK_SKIP_HOST_VALUE };
+#ifdef ATHRILL_ENABLE_MULTI_INSTANCE
+	AthrillMachineDeviceBus bus;
+#endif
 	char *path;
 	int plugin_count;
 
@@ -101,6 +105,13 @@ void xtensa_board_build(XtensaDeviceState *device)
 	}
 	options.plugin_count = (uint32)plugin_count;
 	device->has_plugins = plugin_count != 0;
+#ifdef ATHRILL_ENABLE_MULTI_INSTANCE
+	bus = athrill_machine_device_bus(athrill_current_thread_machine());
+	options.bus.ops = bus.ops;
+	options.bus.bus = bus.bus;
+	options.bus.machine = bus.machine;
+	device->has_bus = bus.ops != NULL;
+#endif
 	if (athrill_device_build(&options, &xtensa_host_ops, device, &device->runtime) != 0) {
 		printf("ERROR: the board of DEVICE_CONFIG_DEVICE_TREE cannot be made\n");
 		xtensa_device_fail(device);

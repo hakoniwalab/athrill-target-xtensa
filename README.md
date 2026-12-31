@@ -89,6 +89,8 @@ DEVICE_CONFIG_ESP32_BLUETOOTH_ELF program.elf
 
 The simulator redirects the ESP-IDF controller and VHCI calls to a 4 KiB companion ROM at `0x41ff0000`. It uses the program's FreeRTOS functions to run the callbacks on core 0. The ROM and the VHCI registers at `0x600f0000` are additions to the chip. The ELF needs its symbol table. With code, the simulator checks up to the first 16 bytes of each function. With symbols alone it checks for `entry a1` and prints a notice. A restore needs the same ELF.
 
+To let machines hear each other, give each `&bluetooth` node the same `athrill,bus` name and use `--device-bus` and `--bus-config` to provide a bus of that name and type `radio`. A restart of core 0 returns the configured controller to idle and clears its callbacks and task handle.
+
 The [Bluetooth models](https://github.com/hakoniwalab/athrill-device/blob/main/docs/bluetooth.md) describe the radio bus and the commands. To rebuild the ROM, give `src/device/build_bluetooth_rom.sh` the folder of `xtensa-esp32s3-elf-gcc`.
 
 ### Faster: a JIT

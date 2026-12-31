@@ -20,5 +20,6 @@ typedef struct XtensaBluetooth {
 } XtensaBluetooth;
 
 std_bool esp32s3_bluetooth_init(XtensaDeviceState *device);
+void esp32s3_bluetooth_restart(XtensaDeviceState *device);
 
 #endif

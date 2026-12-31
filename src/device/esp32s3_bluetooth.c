@@ -4,6 +4,7 @@
  */
 #include "esp32s3_bluetooth.h"
 #include "esp32s3_bluetooth_rom.h"
+#include "device_tree.h"
 #include "target_host.h"
 #include "loader/elf.h"
 #include "mpu.h"
@@ -273,4 +274,22 @@ std_bool esp32s3_bluetooth_init(XtensaDeviceState *device)
 	memcpy(mpu_address_set_rom_ram(MpuAddressGetType_ROM, ROM_BASE, ROM_SIZE, NULL), rom, ROM_SIZE);
 	device->bluetooth = bt;
 	return TRUE;
+}
+
+/* A restart of core 0 loses the host task. Stop the radio, then let the
+ * controller clear the task handle and callbacks on its way to idle. */
+void esp32s3_bluetooth_restart(XtensaDeviceState *device)
+{
+	uint32 status;
+
+	if (mpu_get_data32(0, VHCI, &status) != STD_E_OK || status > 2U) {
+		xtensa_device_fail(device);
+		return;
+	}
+	while (status != 0U) {
+		if (mpu_put_data32(0, VHCI, --status) != STD_E_OK) {
+			xtensa_device_fail(device);
+			return;
+		}
+	}
 }

@@ -80,6 +80,81 @@ void vTaskDelete(void *handle)
 
 void vTaskDelay(uint32_t ticks);
 
+#if defined(ADVERTISE) || defined(SCAN)
+static int receive(uint8_t *data, uint16_t length)
+{
+	if (data[1] == 14) {
+		check(length == 7 && data[6] == 0);
+		return 0;
+	}
+	/* One LE Advertising Report, with the peer's random address and name. */
+	static const uint8_t report[] = {4, 0x3e, 16, 2, 1, 0, 1, 2, 0, 0, 0, 0, 0xc0, 4, 3, 9, 'S', '3'};
+
+	check(length == sizeof(report) + 1);
+	for (unsigned i = 0; i < sizeof(report); i++) {
+		check(data[i] == report[i]);
+	}
+	print("S3 heard S3 at C0:00:00:00:00:02\n");
+	return 0;
+}
+
+static void start_radio(void)
+{
+	static const struct callbacks callbacks = {0, receive};
+
+	REG(0x60000078U) = 0x03500000U;	/* 80 MHz / 87, as in board/board.c */
+	REG(0x60000014U) = 87U;
+	check(esp_bt_controller_init(&callbacks) == 0);
+	check(esp_bt_controller_enable(1) == 0);
+	check(esp_vhci_host_register_callback(&callbacks) == 0);
+#ifdef ADVERTISE
+	static const uint8_t address[] = {1, 5, 32, 6, 2, 0, 0, 0, 0, 0xc0};
+	static const uint8_t parameters[] = {1, 6, 32, 15, 32, 0, 32, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 7, 0};
+	static const uint8_t name[36] = {1, 8, 32, 32, 4, 3, 9, 'S', '3'};
+	static const uint8_t enable[] = {1, 10, 32, 1, 1};
+
+	esp_vhci_host_send_packet(address, sizeof(address));
+	esp_vhci_host_send_packet(parameters, sizeof(parameters));
+	esp_vhci_host_send_packet(name, sizeof(name));
+	esp_vhci_host_send_packet(enable, sizeof(enable));
+	print("S3 advertising\n");
+#else
+	/* Set Event Mask, bit 61 for LE Meta Event. */
+	static const uint8_t mask[] = {1, 1, 12, 8, 0, 0, 0, 0, 0, 0, 0, 0x20};
+	static const uint8_t enable[] = {1, 12, 32, 2, 1, 1};
+
+	esp_vhci_host_send_packet(mask, sizeof(mask));
+	esp_vhci_host_send_packet(enable, sizeof(enable));
+	print("S3 scanning\n");
+#endif
+	for (;;) {
+		vTaskDelay(1);
+	}
+}
+#elif defined(RESTART)
+static void restart(void)
+{
+	static const struct callbacks callbacks = {0, 0};
+	uint32_t run = REG(0x60008050U);	/* RTC_STORE0 survives a core reset */
+
+	task = 0;
+	other = 0;
+	check(esp_bt_controller_get_status() == 0);
+	check(!VHCI(24) && !VHCI(28) && !VHCI(32) && !VHCI(36));
+	check(esp_bt_controller_init(&callbacks) == 0);
+	check(esp_bt_controller_enable(1) == 0);
+	check(esp_bt_controller_get_status() == 2 && VHCI(32));
+	VHCI(24) = VHCI(28) = VHCI(36) = 1;
+	print("S3 enabled\n");
+	if (run < 2) {
+		while ((REG(0x6000001cU) >> 16) & 0x3ffU) {
+		}
+		REG(0x60008050U) = run + 1;
+		REG(0x60008000U) |= 1U << 5;	/* RTC_OPTIONS0, core 0 only */
+		fail("S3 reset failed\n");
+	}
+}
+#else
 static const uint8_t reset[] = {1, 3, 12, 0};
 static const uint8_t address[] = {1, 9, 16, 0};
 static const uint8_t random_bytes[] = {1, 24, 32, 0};
@@ -176,12 +251,19 @@ static void cycle(void)
 	check(esp_bt_controller_get_status() == 0);
 	print("S3 idle\n");
 }
+#endif
 
 int main(void)
 {
 	REG(0x6001f048U) = 0;
+#if defined(ADVERTISE) || defined(SCAN)
+	start_radio();
+#elif defined(RESTART)
+	restart();
+#else
 	cycle();
 	cycle();
+#endif
 	print("S3 end\n");
 	for (;;) {
 	}

@@ -1,6 +1,6 @@
 # The commits that were tested together. The README points to this file, and the CI reads it.
 # sljit is needed only for the JIT.
 athrill 9423f9451219c19e05d217ac7c4fbd2b0423547f
-athrill-device 573f13913751b3fe05f17e909eddc80651e08b16
+athrill-device 61a90721a1f36a8ee0ec4a7924b8664899b7b3a1
 sljit 23d64b71b8f5fa51d774a01459770f7e1b68d371
 libyaml 1ebd83d894d4fc476a23977e85a2164c28aadf6b

@@ -18,11 +18,15 @@ JIT = "DEVICE_CONFIG_XTENSA_JIT 1\nDEVICE_CONFIG_XTENSA_JIT_AFTER 1\n"
 POLL = "DEVICE_CONFIG_POLL_FAST_FORWARD 1\n"
 
 
-def run(athrill, work, elf, settings="", program=PROGRAM, board=HERE / "board.dtb", options=()):
-    config = work / "config.txt"
+def configure(config, board, elf, settings):
     config.write_text(f"DEVICE_CONFIG_DEVICE_TREE {board.as_posix()}\nDEVICE_CPU_FREQ 40\n"
                       "DEVICE_CONFIG_DEVICE_TICK_SKIP 1\nDEVICE_CONFIG_XTENSA_INSTRUCTIONS 1\n"
                       + (f"{ELF} {elf.as_posix()}\n" if elf else "") + settings)
+
+
+def run(athrill, work, elf, settings="", program=PROGRAM, board=HERE / "board.dtb", options=()):
+    config = work / "config.txt"
+    configure(config, board, elf, settings)
     args = [athrill, *options, "-c1", "-m", MEMORY, "-d", config, "-t", "4000000", program]
     result = subprocess.run(args, cwd=work, capture_output=True, timeout=30)
     return result.returncode, (result.stdout + result.stderr).replace(b"\r\n", b"\n")
@@ -33,18 +37,19 @@ def check(condition, output):
         raise SystemExit(output[-2000:].decode(errors="replace"))
 
 
-def compare(athrill, work, modes):
+def compare(athrill, work, modes, program):
+    expected = program.with_suffix(".expected").read_bytes()
     counts = set()
     for jit, poll, batch in itertools.product(["", JIT] if "jit" in modes else [""],
                                                ["", POLL] if "poll" in modes else [""], [1, 1024]):
         settings = jit + poll + f"DEBUG_FUNC_MAX_BATCH_CLOCKS {batch}\n"
-        status, output = run(athrill, work, PROGRAM, settings)
-        check(status == 1 and EXPECTED in output and b"EXIT for timeout(4000000)" in output, output)
+        status, output = run(athrill, work, program, settings, program=program)
+        check(status == 1 and expected in output and b"EXIT for timeout(4000000)" in output, output)
         if poll and batch > 1:
             check(re.search(rb"POLL FAST FORWARD loops=[1-9]", output), output)
         counts.add(re.search(rb"core 0: (\d+) instructions", output).group(1))
     check(len(counts) == 1, repr(counts).encode())
-    print("Same console, clocks and instruction count in all modes")
+    print(f"{program.stem} has the same console, clocks and instruction count in all modes")
 
 
 def variants(athrill, work, disabled, modes):
@@ -115,6 +120,10 @@ def variants(athrill, work, disabled, modes):
     print("Checked code, symbols alone, the disabled board and damaged ELFs")
 
 
+def files(folder):
+    return {p.relative_to(folder): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+
+
 def snapshot(athrill, work, modes):
     # At 40 MHz these cuts are in TX, RX, a callback's TX and the second RX.
     settings = JIT if "jit" in modes else ""
@@ -126,9 +135,6 @@ def snapshot(athrill, work, modes):
     saves = [arg for time in moments for arg in ("--save", f"{time}us:at-{time}")]
     status, output = run(athrill, work, elf, settings, options=options + saves + ["--save", "95000us:end"] + machine)
     check(status == 0 and (work / "console.txt").read_bytes() == EXPECTED, output)
-
-    def files(folder):
-        return {p.relative_to(folder): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
 
     final = files(work / "end")
     for time in moments:
@@ -157,7 +163,8 @@ def main():
     modes = sys.argv[3:]
     with tempfile.TemporaryDirectory() as name:
         work = Path(name)
-        compare(athrill, work, modes)
+        compare(athrill, work, modes, PROGRAM)
+        compare(athrill, work, modes, HERE / "restart.elf")
         variants(athrill, work, disabled, modes)
         if "snapshot" in modes:
             snapshot(athrill, work, modes)

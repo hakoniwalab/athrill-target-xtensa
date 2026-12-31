@@ -283,6 +283,9 @@ static void apply_reset(XtensaDeviceState *device, uint64 clock)
 		for (i = 0U; i < ATHRILL_ESP32S3_CORES; i++) {
 			if (device->reset_core[i]) {
 				device->reset_core[i] = FALSE;
+				if (i == 0U && device->bluetooth != NULL) {
+					esp32s3_bluetooth_restart(device);
+				}
 				esp32s3_reset_core(device, i);
 			}
 		}
@@ -344,7 +347,8 @@ void device_supply_clock(DeviceClockType *clock)
 	clock->can_skip_clock = TRUE;
 	clock->min_intr_interval = DEVICE_CLOCK_MAX_INTERVAL;
 	if (device->runtime != NULL) {
-		if (device->tick_now || (clock->clock >= device->next_tick)) {
+		/* What another machine has sent since the last tick may come before next_tick. */
+		if (device->tick_now || device->has_bus || (clock->clock >= device->next_tick)) {
 			xtensa_board_tick(device, clock->clock);	/* may raise interrupts: before the cores */
 			if (device->reset_system || device->reset_core[0] || device->reset_core[1]) {
 				apply_reset(device, clock->clock);
