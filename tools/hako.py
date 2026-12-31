@@ -17,7 +17,7 @@ from typing import Any, Mapping
 
 
 COMPONENT_ID = "athrill-target-xtensa"
-COMPONENT_VERSION = "0.1.0"
+COMPONENT_VERSION = "0.2.0"
 # The athrill3 of the other targets goes to the same bin directory.
 INSTALLED_NAME = "athrill3-esp32s3"
 VALID_BUILD_TYPES = {"Debug", "Release", "RelWithDebInfo", "MinSizeRel"}
