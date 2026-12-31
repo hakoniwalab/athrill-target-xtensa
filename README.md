@@ -89,6 +89,8 @@ DEVICE_CONFIG_ESP32_BLUETOOTH_ELF program.elf
 
 The simulator redirects the ESP-IDF controller and VHCI calls to a 4 KiB companion ROM at `0x41ff0000`. It uses the program's FreeRTOS functions to run the callbacks on core 0. The ROM and the VHCI registers at `0x600f0000` are additions to the chip. The ELF needs its symbol table. With code, the simulator checks up to the first 16 bytes of each function. With symbols alone it checks for `entry a1` and prints a notice. A restore needs the same ELF.
 
+An unmodified NimBLE program of ESP-IDF 5.5.5 runs this way: `bluetoothctl` of a simulated Raspberry Pi running Raspberry Pi OS connects to it, writes, and gets its notifications.
+
 To let machines hear each other, give each `&bluetooth` node the same `athrill,bus` name and use `--device-bus` and `--bus-config` to provide a bus of that name and type `radio`. A restart of core 0 returns the configured controller to idle and clears its callbacks and task handle.
 
 The [Bluetooth models](https://github.com/hakoniwalab/athrill-device/blob/main/docs/bluetooth.md) describe the radio bus and the commands. To rebuild the ROM, give `src/device/build_bluetooth_rom.sh` the folder of `xtensa-esp32s3-elf-gcc`.
@@ -197,23 +199,24 @@ Give CMake `-DXTENSA_ESP32S3_ROM=<esp32s3_rev0_rom.elf>` to have the start from 
 
 How fast three emulators run ESP32-S3 programs on the same computer. The numbers are about the emulators. They say nothing about the speed of a real chip.
 
-CPU time per emulated instruction in nanoseconds, the median of five runs and the least in parentheses. Less is faster.
+CPU time per emulated instruction in nanoseconds, the median of 15 runs and the least in parentheses. Less is faster.
 
-| ns per instruction | Athrill, JIT | Athrill, interpreter | esp-emulator | esp32sim |
-| --- | ---: | ---: | ---: | ---: |
-| Tables: sort, CRC-32, linked list | 0.85 (0.85) | 11.24 (11.20) | 4.98 (4.97) | 3.99 (3.98) |
-| Chain: each instruction needs the one before | 1.06 (1.05) | 8.88 (8.86) | 4.38 (4.38) | 2.05 (2.04) |
-| Calls: list sort, matrices, text, CRC-16 | 0.95 (0.95) | 11.11 (11.02) | 4.90 (4.88) | 3.83 (3.82) |
+| ns per instruction | Athrill, JIT and fast-forward | Athrill, JIT | Athrill, interpreter | esp-emulator | esp32sim |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Tables: sort, CRC-32, linked list | 0.87 (0.86) | 0.87 (0.87) | 11.92 (11.81) | 5.05 (4.99) | 4.04 (3.98) |
+| Chain: each instruction needs the one before | 1.07 (1.06) | 1.07 (1.06) | 9.56 (9.46) | 4.47 (4.41) | 2.06 (2.03) |
+| Calls: list sort, matrices, text, CRC-16 | 0.97 (0.96) | 0.97 (0.96) | 11.67 (11.60) | 5.00 (4.96) | 3.87 (3.82) |
 
-| seconds of CPU time | Athrill, JIT | Athrill, interpreter | esp-emulator | esp32sim |
-| --- | ---: | ---: | ---: | ---: |
-| AtomVM, from power on to the end of `hello_world` | 0.314 (0.312) | 1.194 (1.189) | 0.133 (0.131) | 0.159 (0.158) |
+| seconds of CPU time | Athrill, JIT and fast-forward | Athrill, JIT | Athrill, interpreter | esp-emulator | esp32sim |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| AtomVM, from power on to the end of `hello_world` | 0.195 (0.190) | 0.334 (0.326) | 1.186 (1.179) | 0.135 (0.133) | 0.160 (0.159) |
+| the same, without `DEVICE_CONFIG_DEVICE_TICK_SKIP 1` | 0.280 (0.275) | 0.419 (0.414) | 1.272 (1.264) | | |
 
-With its JIT Athrill is the fastest at the calculations, and slower than both at the start of AtomVM: the program waits there for the UART, and Athrill executes every turn of that loop. Without the JIT it is the slowest in every row.
+With its JIT Athrill is the fastest at the calculations. AtomVM starts fastest on esp-emulator: the program waits there for the UART, and also with the fast-forward Athrill takes longer than both others. Without the JIT it is the slowest in every row.
 
-Both columns of Athrill have `DEVICE_CONFIG_DEVICE_TICK_SKIP 1`. It leaves out the ticks of devices that wait for nothing. It is off unless you set it.
+All three columns of Athrill have `DEVICE_CONFIG_DEVICE_TICK_SKIP 1`. It leaves out the ticks of devices that wait for nothing. It is off unless you set it, and the last row shows the start without it.
 
-Apple M2 Pro, macOS 27.2.1, 2026-12-31, load average 1.6 before and 1.9 after. athrill-target-xtensa a2b62dde, which is after v0.1.0, Athrill v3.3.0, athrill-device v0.3.0, [esp-emulator](https://github.com/espressif/esp-emulator) 1.7.0, [esp32sim](https://github.com/mikroverk/esp32sim) d2f515c. In the calculations all of them printed the same results and counted the same clocks. [bench/esp32s3](bench/esp32s3/README.md) has the programs and the steps to repeat it from an empty directory.
+Apple M2 Pro, macOS 27.2.1, 2026-12-31. The computer was busy with other work: load average 21.5 before and 17.7 after, so these are 15 runs instead of 5. Athrill v3.3.1, athrill-target-xtensa v0.2.0, athrill-device v0.3.0, [esp-emulator](https://github.com/espressif/esp-emulator) 1.7.0, [esp32sim](https://github.com/mikroverk/esp32sim) d2f515c. In the calculations all of them printed the same results and counted the same clocks. [bench/esp32s3](bench/esp32s3/README.md) has the programs and the steps to repeat it from an empty directory.
 
 ## The decoder
 
