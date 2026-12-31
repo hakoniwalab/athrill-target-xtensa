@@ -22,8 +22,10 @@ def run(athrill, board, program, cores, batch, skip, folder, jit=""):
                       f"DEVICE_CONFIG_XTENSA_INSTRUCTIONS 1\n{jit}")
     result = subprocess.run([athrill, f"-c{cores}", "-m", TEST / "board/memory.txt", "-d", config, "-t", "20000000",
                              program], capture_output=True)
-    # A skip may go past the end, and a load that waits for the other core is reported twice.
-    lines = [line for line in result.stdout.splitlines() if b"EXIT for" not in line and b"search_region" not in line]
+    # A skip may go past the end, and a load that waits for the other core is reported twice. Without the tick skip in
+    # the build its setting is only a warning.
+    ignored = (b"EXIT for", b"search_region", b"WARNING: DEVICE_CONFIG_DEVICE_TICK_SKIP has no effect")
+    lines = [line for line in result.stdout.splitlines() if not any(text in line for text in ignored)]
     return result.returncode, lines
 
 
