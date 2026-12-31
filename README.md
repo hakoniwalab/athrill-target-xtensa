@@ -169,6 +169,28 @@ With `boards/esp32s3/esp32s3-wifi.dtb` instead of `esp32s3.dtb` the chip has Wi-
 
 Give CMake `-DXTENSA_ESP32S3_ROM=<esp32s3_rev0_rom.elf>` to have the start from the ROM as a test, and `-DXTENSA_ATOMVM_FLASH=<flash.bin>` for AtomVM, also with Wi-Fi.
 
+## Speed of the ESP32-S3
+
+How fast three emulators run ESP32-S3 programs on the same computer. The numbers are about the emulators. They say nothing about the speed of a real chip.
+
+CPU time per emulated instruction in nanoseconds, the median of five runs and the least in parentheses. Less is faster.
+
+| ns per instruction | Athrill, JIT | Athrill, interpreter | esp-emulator | esp32sim |
+| --- | ---: | ---: | ---: | ---: |
+| Tables: sort, CRC-32, linked list | 0.85 (0.85) | 11.24 (11.20) | 4.98 (4.97) | 3.99 (3.98) |
+| Chain: each instruction needs the one before | 1.06 (1.05) | 8.88 (8.86) | 4.38 (4.38) | 2.05 (2.04) |
+| Calls: list sort, matrices, text, CRC-16 | 0.95 (0.95) | 11.11 (11.02) | 4.90 (4.88) | 3.83 (3.82) |
+
+| seconds of CPU time | Athrill, JIT | Athrill, interpreter | esp-emulator | esp32sim |
+| --- | ---: | ---: | ---: | ---: |
+| AtomVM, from power on to the end of `hello_world` | 0.314 (0.312) | 1.194 (1.189) | 0.133 (0.131) | 0.159 (0.158) |
+
+With its JIT Athrill is the fastest at the calculations, and slower than both at the start of AtomVM: the program waits there for the UART, and Athrill executes every turn of that loop. Without the JIT it is the slowest in every row.
+
+Both columns of Athrill have `DEVICE_CONFIG_DEVICE_TICK_SKIP 1`. It leaves out the ticks of devices that wait for nothing. It is off unless you set it.
+
+Apple M2 Pro, macOS 27.2.1, 2026-12-31, load average 1.6 before and 1.9 after. athrill-target-xtensa a2b62dde, which is after v0.1.0, Athrill v3.3.0, athrill-device v0.3.0, [esp-emulator](https://github.com/espressif/esp-emulator) 1.7.0, [esp32sim](https://github.com/mikroverk/esp32sim) d2f515c. In the calculations all of them printed the same results and counted the same clocks. [bench/esp32s3](bench/esp32s3/README.md) has the programs and the steps to repeat it from an empty directory.
+
 ## The decoder
 
 - `tools/generate_xtensa_instructions.py <llvm/lib/Target/Xtensa>` makes `src/cpu/decoder/xtensa_instructions.{h,c}` from the TableGen files of LLVM. Without `llvm-tblgen`: `tools/xtensa_tablegen.py` reads the forms that these files use.
