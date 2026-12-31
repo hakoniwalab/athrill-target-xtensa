@@ -7,7 +7,7 @@
 #include "xtensa_decode.h"
 
 #define ATHRILL_TARGET_ARCH "Xtensa LX7"
-#define ATHRILL_TARGET_VERSION "0.1.0"
+#define ATHRILL_TARGET_VERSION "0.2.0"
 #define CPU_REG_SP 1U
 #define CPU_REG_LP 0U
 

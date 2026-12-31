@@ -2,6 +2,7 @@
 """Restores test programs at many moments, and compares every file of the next save and what comes on the console.
 
 Usage: test/snapshot/run.py <athrill3> <name in RUNS> <0 or 1: clock skipping> [jit <interpreter>]
+       test/snapshot/run.py <athrill3> poll 1 [jit]
 """
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
@@ -32,6 +33,7 @@ LATER = 200
 # boot/flash have each reset that the program, the RTC controller and the watchdog ask for; the restores have to meet
 # that moment.
 RUNS = {
+    "poll": dict(machines=[("poll/memw", "board/memory.txt", "snapshot/board.dtb", 240)], end=100),
     "cores": dict(
         machines=[("cores/cores", "instructions/memory.txt", None, 1)], end=30000000, points=40,
         busy=(25400000, 26050000, 60), stretches=[(2000, 150)],
@@ -111,7 +113,7 @@ class Sweep:
                               f"DEVICE_CONFIG_DEVICE_TICK_SKIP {skip}\n{jit}")
             self.configs.append(config)
 
-    def run(self, name, saves, restore=None, executable=None):
+    def run(self, name, saves, restore=None, executable=None, poll=None):
         """The console of each machine"""
         command = [executable or self.athrill, "--max-delay-usec", "1"]
         if restore:
@@ -127,7 +129,35 @@ class Sweep:
         result = subprocess.run([str(part) for part in command], cwd=self.work, capture_output=True)
         if result.returncode:
             raise SystemExit((result.stdout + result.stderr).decode(errors="replace")[-3000:])
+        if poll is not None:
+            report = b"POLL FAST FORWARD loops="
+            if (report in result.stderr) != poll or (poll and report + b"0 " in result.stderr):
+                raise SystemExit(f"{name}: unexpected polling report\n{result.stderr[-500:]}")
         return [log.read_bytes() for log in logs]
+
+    def poll(self, jit):
+        # At 8 us the CPU is in the 160 MHz wait. The first character comes out after 14 us.
+        middle = self.work / "middle"
+        reference = self.work / "reference"
+        config = self.configs[0]
+        base = config.read_text()
+        if jit:
+            base += "DEVICE_CONFIG_XTENSA_JIT 1\nDEVICE_CONFIG_XTENSA_JIT_AFTER 0\n"
+        end = self.plan["end"]
+        config.write_text(base + "DEVICE_CONFIG_POLL_FAST_FORWARD 1\n")
+        console = self.run("whole", [(8, middle), (end, reference)], poll=True)
+        config.write_text(base)
+        plain = self.work / "plain"
+        last = self.work / "last"
+        whole = self.run("plain", [(8, plain), (end, last)], poll=False)
+        if self.compare(middle, plain) or self.compare(reference, last) or whole != console:
+            raise SystemExit("the saves or console differ with polling off")
+        for enabled in (False, True):
+            config.write_text(base + f"DEVICE_CONFIG_POLL_FAST_FORWARD {int(enabled)}\n")
+            again = self.work / f"again-{enabled}"
+            rest = self.run(f"restore-{enabled}", [(end, again)], middle, poll=enabled)
+            if rest != console or self.compare(reference, again):
+                raise SystemExit(f"restore with polling {enabled} differs")
 
     def compare(self, expected, restored):
         left, right = files(expected), files(restored)
@@ -216,6 +246,9 @@ class Sweep:
 def main():
     athrill, name, skip = str(pathlib.Path(sys.argv[1]).resolve()), sys.argv[2], sys.argv[3]
     with tempfile.TemporaryDirectory(dir=pathlib.Path.cwd()) as folder:
+        if name == "poll":
+            Sweep(athrill, name, skip, pathlib.Path(folder)).poll("jit" in sys.argv[4:])
+            return
         interpreter = pathlib.Path(sys.argv[5]).resolve() if sys.argv[4:5] == ["jit"] else None
         Sweep(athrill, name, skip, pathlib.Path(folder), interpreter).sweep(name)
 

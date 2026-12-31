@@ -4,7 +4,6 @@
 #   test/build.sh <folder of xtensa-esp32s3-elf-gcc> <esp-emu>
 set -e
 bin="$(cd "$1" && pwd)"
-emulator="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"
 cd "$(dirname "$0")"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -31,6 +30,22 @@ build() {
   link "$@"
   expect "$output.elf" "$output"
 }
+
+# These programs compare runs of athrill3 itself. To build only these, pass --poll instead of esp-emu.
+poll() {
+  script=board/link.ld
+  end=
+  for name in fifo memw mask memory short limit store live timer uart sleep write both; do
+    link "poll/$name" -O2 "-DPOLL_$name" -DCORE1_STACK_END=core1_stack+8192 \
+      '-DHANDLERS="../board/handlers.S"' window/start.S poll/poll.c
+  done
+}
+
+if [ "$2" = --poll ]; then
+  poll
+  exit
+fi
+emulator="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"
 
 python3 -B ../tools/generate_instruction_tests.py --seed 1 --blocks 200 "$work/instructions.S"
 build instructions/instructions "$work/instructions.S"
@@ -111,3 +126,4 @@ script=board/link.ld
 
 # Characters typed on the console: test_programs.py types them
 link board/input '-DHANDLERS="../board/input.S"' -O2 window/start.S board/input.c
+poll

@@ -431,6 +431,11 @@ static int execute(void *ctx_ptr, void *core_ptr, const void *arg)
 	}
 	core->reg.pc = core->next_pc;
 	ctx->exception = err == XTENSA_E_EXCEPTION;
+#ifdef ATHRILL_ENABLE_POLL_FAST_FORWARD
+	if (ctx->device->poll_stop) {
+		return STOP;
+	}
+#endif
 	/* Also a read of a register can bring an interrupt before the end that the budget knows. */
 	if (err != STD_E_OK || step->terminal || ctx->device->tick_now || core->is_halt || jit->dirty != NULL
 		|| core->event_clock < ctx->first_cycle + ctx->budget) {

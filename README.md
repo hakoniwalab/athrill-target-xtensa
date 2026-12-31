@@ -37,7 +37,7 @@ cmake --build build-machines
 ctest --test-dir build-machines
 ```
 
-`tools/hako.py` drives CMake from Python. It builds for several machines. `build` builds only `athrill3`, `smoke` checks the program of `test/board`, `test` builds and runs the CTest suite, and `install` installs `athrill3-esp32s3`. It takes [libyaml](https://github.com/yaml/libyaml) from a checkout next to this one. On Windows it builds with Zig and Ninja.
+`tools/hako.py` drives CMake from Python. It builds for several machines, with the [JIT](#faster-a-jit), the [fast-forward of waiting loops](#faster-waiting-loops) and the tick skip; each still needs its line in `device_config.txt`. `build` builds only `athrill3`, `smoke` checks the program of `test/board`, `test` builds and runs the CTest suite, and `install` installs `athrill3-esp32s3`. It takes [sljit](https://github.com/zherczeg/sljit) and [libyaml](https://github.com/yaml/libyaml) from checkouts next to this one. On Windows it builds with Zig and Ninja, without the JIT.
 
 ```sh
 python3 tools/hako.py doctor
@@ -100,6 +100,16 @@ The second line, with its own build option, works without the JIT too: devices t
 The console, the clocks, the interrupts and the snapshots are the same as without the JIT. A snapshot does not say whether the JIT was on. The tests compare both: `jit-diff` after each short run of instructions, `batches-jit` with whole programs, `snapshot-jit-*` with saved files.
 
 Calculations, branches, loops, calls with the register window, and loads and stores of memory are translated. The other instructions, such as most of the floating point and all accesses to devices, run in C as before. Code is translated when it has been reached 16 times (`DEVICE_CONFIG_XTENSA_JIT_AFTER`). `DEVICE_CONFIG_XTENSA_JIT_REPORT 1` prints at the end how much ran where. The JIT is tested on macOS and Linux, not on Windows.
+
+### Faster: waiting loops
+
+A program often waits in a loop that reads a register of the UART until there is room for the next character. Athrill can count the turns of such a loop at once, up to the next moment at which something can change. Build with `-DATHRILL_ENABLE_POLL_FAST_FORWARD=ON` and add to `device_config.txt`:
+
+```text
+DEVICE_CONFIG_POLL_FAST_FORWARD 1
+```
+
+Both are off by default, and it works with and without the JIT. The console, the clocks, the interrupts and the snapshots are the same as without it; a snapshot can be restored with the setting on or off. The tests `poll`, `batches-poll` and `snapshot-poll` compare them, also while both cores run. At the end `POLL FAST FORWARD loops=… clocks=…` on stderr says how often it counted and how many clocks of the simulation. [Which loops, and why the results are the same](https://github.com/toppers/athrill/blob/master/docs/poll-fast-forward.md).
 
 ## The mask ROM and the flash
 

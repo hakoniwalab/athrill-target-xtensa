@@ -126,8 +126,7 @@ static void print_instructions(void)
 	(void)fflush(stream);
 }
 
-/* DEVICE_CONFIG_XTENSA_INSTRUCTIONS 1 */
-#if !defined(ATHRILL_ENABLE_JIT) || !defined(XTENSA_DEVICE_TICK_SKIP)
+#if !defined(ATHRILL_ENABLE_JIT) || !defined(XTENSA_DEVICE_TICK_SKIP) || !defined(ATHRILL_ENABLE_POLL_FAST_FORWARD)
 /* The run goes on, but slower than the user expects. */
 static void warn_not_built(const char *setting, const char *option)
 {
@@ -139,6 +138,14 @@ static void warn_not_built(const char *setting, const char *option)
 }
 #endif
 
+#ifdef ATHRILL_ENABLE_POLL_FAST_FORWARD
+static void report_poll(void)
+{
+	athrill_poll_fast_forward_report(&virtual_cpu.poll_fast_forward, xtensa_is_process() ? stderr : xtensa_diagnostics());
+}
+#endif
+
+/* DEVICE_CONFIG_XTENSA_INSTRUCTIONS 1 */
 static void count_instructions(XtensaDeviceState *device)
 {
 	uint32 on = 0U;
@@ -169,6 +176,9 @@ void target_machine_finish(void)
 	if (device->print_instructions) {
 		print_instructions();
 	}
+#ifdef ATHRILL_ENABLE_POLL_FAST_FORWARD
+	report_poll();
+#endif
 	if (device->runtime != NULL) {
 		athrill_device_finish(device->runtime);
 	}
@@ -213,6 +223,13 @@ void device_init(CpuType *cpu, DeviceClockType *clock)
 	(void)snprintf(device->machine_index, sizeof(device->machine_index), "%u", athrill_machine_index(device->machine));
 #endif
 	count_instructions(device);
+#ifdef ATHRILL_ENABLE_POLL_FAST_FORWARD
+	if (cpu->poll_fast_forward.enabled && xtensa_is_process()) {
+		(void)atexit(report_poll);
+	}
+#else
+	warn_not_built("DEVICE_CONFIG_POLL_FAST_FORWARD", "ATHRILL_ENABLE_POLL_FAST_FORWARD");
+#endif
 #ifdef ATHRILL_ENABLE_JIT
 	xtensa_jit_init(device);
 #else

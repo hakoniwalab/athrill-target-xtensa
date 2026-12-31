@@ -19,6 +19,8 @@ device.c XtensaDeviceState.machine_index given by the host
 device.c XtensaDeviceState.runtime the board: target_device_state
 device.c XtensaDeviceState.destroy_registered host exit handler
 device.c XtensaDeviceState.has_plugins setting
+device.c XtensaDeviceState.poll_stop only within a batch
+device.c XtensaDeviceState.live_read set again for each read outside host memory
 device.c XtensaDeviceState.stalled told again by the RTC controller's model
 device.c XtensaDeviceState.cpu_clock its members are visited one by one
 device.c XtensaDeviceState.order_limit set for each turn of a core

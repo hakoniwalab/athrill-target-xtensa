@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs the test programs with a look at the devices in every clock, and with many clocks between two looks.
 
-Usage: test/test_batches.py <athrill3> <esp32s3.dtb of athrill-device> [jit]
+Usage: test/test_batches.py <athrill3> <esp32s3.dtb of athrill-device> [jit|poll] [jit]
 
 Where only one core runs, the console, the clocks and the number of instructions have to be the same.
 """
@@ -31,25 +31,34 @@ def run(athrill, board, program, cores, batch, skip, folder, jit=""):
 
 def main():
     athrill, board = (pathlib.Path(name).resolve() for name in sys.argv[1:3])
-    jit = sys.argv[3:] == ["jit"]
+    jit = "jit" in sys.argv[3:]
+    poll = "poll" in sys.argv[3:]
     different = 0
     count = 0
     with tempfile.TemporaryDirectory() as name:
         for program in sorted(TEST.glob("*/*.elf")):
+            if program.parent.name == "poll":
+                continue  # test/poll/run.py compares these with the same schedule
             for cores in (1, 2):
                 both = (program.name, cores) in BOTH_CORES
-                if both and not jit:
+                if both and not (jit or poll):
                     continue
-                if not jit:
+                if not (jit or poll):
                     expected = run(athrill, board, program, cores, 1, 0, pathlib.Path(name))
                 for batch, skip in ((1, 1), (7, 0), (1024, 0), (1024, 1)):
                     args = (athrill, board, program, cores, batch, skip, pathlib.Path(name))
                     ticks = "DEVICE_CONFIG_DEVICE_TICK_SKIP 1\n"  # only a warning if it is not built
                     modes = ["", ticks]
-                    if jit:
+                    if jit or poll:
                         # Match the schedule too, since the two cores can see each other's writes late.
                         expected = run(*args)
-                        enabled = "DEVICE_CONFIG_XTENSA_JIT 1\n"
+                    enabled = "DEVICE_CONFIG_XTENSA_JIT 1\n"
+                    if poll:
+                        setting = "DEVICE_CONFIG_POLL_FAST_FORWARD 1\n"
+                        modes = [setting, setting + ticks]
+                        if jit:
+                            modes.append(setting + enabled + ticks)
+                    elif jit:
                         modes = [enabled + "DEVICE_CONFIG_XTENSA_JIT_AFTER 0\n", enabled, enabled + ticks]
                     for mode in modes:
                         count += 1

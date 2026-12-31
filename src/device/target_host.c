@@ -359,6 +359,17 @@ static void end_batch(void *context)
 	device->tick_now = TRUE;
 }
 
+#ifdef ATHRILL_ENABLE_POLL_FAST_FORWARD
+/* The model makes this promise within its read. A real tick still comes first. */
+static void stable_read(void *context)
+{
+	XtensaDeviceState *device = context;
+
+	device->live_read = FALSE;
+	device->poll_stop = virtual_cpu.poll_fast_forward.enabled && !device->tick_now;
+}
+#endif
+
 #ifdef ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE
 static std_bool console_read(void *context, uint32 channel, uint64 since, uint8 *data)
 {
@@ -396,6 +407,9 @@ const AthrillDeviceTargetOps xtensa_host_ops = {
 	.host_value = host_value,
 	.console_write = console_write,
 	.end_batch = end_batch,
+#ifdef ATHRILL_ENABLE_POLL_FAST_FORWARD
+	.stable_read = stable_read,
+#endif
 	.request_system_reset = request_system_reset,
 	.request_cpu_reset = request_cpu_reset,
 	.set_cpu_clock = set_cpu_clock,

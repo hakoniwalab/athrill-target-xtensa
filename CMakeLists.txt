@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(athrill_target_xtensa VERSION 0.1.0 LANGUAGES C CXX)
+project(athrill_target_xtensa VERSION 0.2.0 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -16,6 +16,7 @@ set(ATHRILL_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../athrill" CACHE PATH "Athr
 get_filename_component(ATHRILL_SOURCE_DIR "${ATHRILL_SOURCE_DIR}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
 # Several machines in one process (athrill3 --machine), and the library for athrill3 --machine --cpu
 set(ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE ON)
+set(ATHRILL_TARGET_SUPPORTS_POLL_FAST_FORWARD ON)
 set(ATHRILL_TARGET_HAS_INITIAL_MPU_MAP ON)
 if(ATHRILL_ENABLE_MULTI_INSTANCE)
   set(ATHRILL_TARGET_HAS_CONSOLE_INPUT ON)	# athrill3 --test types on the console
@@ -149,8 +150,8 @@ if(BUILD_TESTING)
 
   # A setting for what was not built says so.
   file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/faster.txt" "DEVICE_CONFIG_DEVICE_TREE ${ATHRILL_DEVICE_DIR}/boards/esp32s3/esp32s3.dtb\n"
-    "DEVICE_CPU_FREQ 240\nDEVICE_CONFIG_XTENSA_JIT 1\nDEVICE_CONFIG_DEVICE_TICK_SKIP 1\n")
-  foreach(setting ATHRILL_ENABLE_JIT ATHRILL_DEVICE_ENABLE_TICK_SKIP)
+    "DEVICE_CPU_FREQ 240\nDEVICE_CONFIG_XTENSA_JIT 1\nDEVICE_CONFIG_DEVICE_TICK_SKIP 1\nDEVICE_CONFIG_POLL_FAST_FORWARD 1\n")
+  foreach(setting ATHRILL_ENABLE_JIT ATHRILL_DEVICE_ENABLE_TICK_SKIP ATHRILL_ENABLE_POLL_FAST_FORWARD)
     add_test(NAME not-built-${setting} COMMAND athrill3 -c1 -m "${CMAKE_CURRENT_SOURCE_DIR}/test/board/memory.txt"
       -d "${CMAKE_CURRENT_BINARY_DIR}/faster.txt" -t 1000 "${CMAKE_CURRENT_SOURCE_DIR}/test/board/board.elf")
     if(${setting})
@@ -162,6 +163,15 @@ if(BUILD_TESTING)
 
   add_test(NAME batches COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/test_batches.py"
     $<TARGET_FILE:athrill3> "${ATHRILL_DEVICE_DIR}/boards/esp32s3/esp32s3.dtb")
+  if(ATHRILL_ENABLE_POLL_FAST_FORWARD)
+    set(poll_args $<TARGET_FILE:athrill3> "${ATHRILL_DEVICE_DIR}/boards/esp32s3/esp32s3.dtb")
+    if(ATHRILL_ENABLE_JIT)
+      list(APPEND poll_args jit)
+    endif()
+    add_test(NAME poll COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/poll/run.py" ${poll_args})
+    add_test(NAME batches-poll COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/test_batches.py"
+      ${poll_args} poll)
+  endif()
   if(ATHRILL_ENABLE_JIT)
     add_test(NAME batches-jit COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/test_batches.py"
       $<TARGET_FILE:athrill3> "${ATHRILL_DEVICE_DIR}/boards/esp32s3/esp32s3.dtb" jit)
@@ -200,6 +210,10 @@ if(BUILD_TESTING)
 
   if(ATHRILL_ENABLE_MULTI_INSTANCE)
     set(snapshot "${CMAKE_CURRENT_SOURCE_DIR}/test/snapshot")
+    if(ATHRILL_ENABLE_POLL_FAST_FORWARD)
+      add_test(NAME snapshot-poll COMMAND "${Python3_EXECUTABLE}" -B "${snapshot}/run.py"
+        $<TARGET_FILE:athrill3> poll 1 $<$<BOOL:${ATHRILL_ENABLE_JIT}>:jit>)
+    endif()
     if(ATHRILL_ENABLE_JIT)
       # The manifest identifies the device settings. Run the interpreter with
       # the same settings, using device startup compiled without the JIT.
@@ -229,7 +243,7 @@ if(BUILD_TESTING)
     get_target_property(state_includes athrill_xtensa_device INCLUDE_DIRECTORIES)
     get_target_property(state_defines athrill_xtensa_config INTERFACE_COMPILE_DEFINITIONS)
     list(APPEND state_defines ATHRILL_TARGET_HAS_STATE ATHRILL_ENABLE_MULTI_INSTANCE
-      ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE ATHRILL_ADDRESS_WIDTH=32)
+      ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE ATHRILL_ENABLE_POLL_FAST_FORWARD ATHRILL_ADDRESS_WIDTH=32)
     list(TRANSFORM state_includes PREPEND "-I")
     list(TRANSFORM state_defines PREPEND "-D")
     set(state_fields "${ATHRILL_DEVICE_DIR}/tools/state_fields.py" --spec "${CMAKE_CURRENT_SOURCE_DIR}/docs"
