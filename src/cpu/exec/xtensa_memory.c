@@ -3,6 +3,8 @@
  */
 #include "xtensa_exec.h"
 #include "bus.h"
+#include "cpu.h"
+#include "cpuemu_ops.h"
 #include "mpu_ops.h"
 #include <stdlib.h>
 #include <string.h>
@@ -27,6 +29,12 @@ static Std_ReturnType no_memory(TargetCoreType *core, uint32 cause, const char *
 		return xtensa_address_exception(core, cause, address);
 	}
 	return xtensa_fault(core, reason, address);
+}
+
+/* What is not memory changes in the order of the clocks. */
+static std_bool in_order(void)
+{
+	return cpuemu_get_clock() <= virtual_cpu.target_state.device.order_limit;
 }
 
 /* The host's memory at the address; NULL when it is none for all of the size */
@@ -61,6 +69,9 @@ Std_ReturnType xtensa_load(TargetCoreType *core, uint32 address, uint32 size, ui
 		memcpy(value, memory, size);
 		return STD_E_OK;
 	}
+	if (!in_order()) {
+		return XTENSA_E_ORDER;
+	}
 	if (size == 4U) {
 		err = bus_get_data32(core->core_id, address, value);
 	}
@@ -86,6 +97,9 @@ Std_ReturnType xtensa_store(TargetCoreType *core, uint32 address, uint32 size, u
 	if (memory != NULL) {
 		memcpy(memory, &value, size);
 		return STD_E_OK;
+	}
+	if (!in_order()) {
+		return XTENSA_E_ORDER;
 	}
 	if (size == 4U) {
 		err = bus_put_data32(core->core_id, address, value);

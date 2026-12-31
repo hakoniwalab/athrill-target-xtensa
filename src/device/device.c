@@ -66,7 +66,7 @@ void target_cpu_state(const AthrillStateParts *parts)
 		}
 		return;
 	}
-	io = parts->begin(parts->context, "cpu", "", "xtensa-lx7", 1U);
+	io = parts->begin(parts->context, "cpu", "", "xtensa-lx7", 2U);
 	if (io != NULL) {
 		if ((io->mode == ATHRILL_STATE_ASK) && device->failed) {
 			io->refuse(io->context, "a device has failed");
@@ -189,6 +189,7 @@ void device_init(CpuType *cpu, DeviceClockType *clock)
 	clock->can_skip_clock = TRUE;
 	clock->is_halt = FALSE;
 	memset(&device->cpu_clock, 0, sizeof(device->cpu_clock));
+	device->order_limit = UINT64_MAX;
 	device->machine = athrill_current_thread_machine();
 #ifdef ATHRILL_TARGET_SUPPORTS_MULTI_INSTANCE
 	(void)snprintf(device->machine_index, sizeof(device->machine_index), "%u", athrill_machine_index(device->machine));
@@ -243,19 +244,31 @@ static void apply_reset(XtensaDeviceState *device, uint64 clock)
 	}
 }
 
+/* A core that is ahead in its round (xtensa_batch.c) stays there: CCOUNT never goes back. */
+static void set_core_clock(TargetCoreType *core, uint64 cycles)
+{
+	if (core->clock < cycles) {
+		core->clock = cycles;
+	}
+}
+
 /* The cores have fewer cycles than the machine has clocks. */
 static void supply_slower_cores(DeviceClockType *clock)
 {
 	XtensaDeviceState *device = clock->target_device;
-	std_bool begins = xtensa_cpu_clock_advance(&device->cpu_clock, clock->clock);
-	uint64 cycles = device->cpu_clock.cycles;
+	std_bool begins;
+	uint64 cycles;
 	uint32 i;
+
+	(void)xtensa_cpu_clock_advance(&device->cpu_clock, clock->clock);
+	begins = xtensa_cpu_clock_begins(&device->cpu_clock);
+	cycles = device->cpu_clock.cycles;
 
 	for (i = 0U; i < virtual_cpu.core_id_num; i++) {
 		TargetCoreType *core = &virtual_cpu.cores[i].core;
 		uint64 interval = 1U;
 
-		core->clock = cycles;
+		set_core_clock(core, cycles);
 		core->event_test = begins ? cycles : UINT64_MAX;
 		if (core->event_clock > cycles) {
 			interval = xtensa_cpu_clock_until(&device->cpu_clock, core->event_clock - cycles);
@@ -296,9 +309,9 @@ void device_supply_clock(DeviceClockType *clock)
 		TargetCoreType *core = &cpu->cores[i].core;
 		uint64 interval;
 
-		core->clock = cycles;
+		set_core_clock(core, cycles);
 		core->event_test = cycles;
-		interval = (core->event_clock > core->clock) ? (core->event_clock - core->clock) : 1U;
+		interval = (core->event_clock > cycles) ? (core->event_clock - cycles) : 1U;
 		if (interval < clock->min_intr_interval) {
 			clock->min_intr_interval = interval;
 		}

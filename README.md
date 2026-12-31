@@ -71,6 +71,12 @@ build/athrill3 -c2 -m test/board/memory.txt -d device_config.txt -t 60000000 tes
 
 In a build for several machines, `athrill3 --test` can type on UART0 and wait for what the program prints. `test/test_programs.py` has an example (`TYPED`).
 
+### Two cores and time
+
+Athrill runs up to 1,024 instructions of a core before it looks at the devices again. The devices, the timers and the interrupts have the same clocks as with one look in every clock. Only two things are different while both cores run: what one core writes to memory may reach the other one up to 1,024 clocks late, and the numbers of clocks in a wait for the other core change a little. Every run is the same as the one before.
+
+`DEBUG_FUNC_MAX_BATCH_CLOCKS 1` in `device_config.txt` has one look in every clock, and one instruction of each core in turn. It takes about twice as long.
+
 ## The mask ROM and the flash
 
 The ROM is Espressif's and not part of this repository. `esp32s3_rev0_rom.elf` is in [esp-rom-elfs](https://github.com/espressif/esp-rom-elfs/releases); its data has to be moved to where the ROM has it:

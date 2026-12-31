@@ -20,6 +20,7 @@ device.c XtensaDeviceState.destroy_registered host exit handler
 device.c XtensaDeviceState.has_plugins setting
 device.c XtensaDeviceState.stalled told again by the RTC controller's model
 device.c XtensaDeviceState.cpu_clock its members are visited one by one
+device.c XtensaDeviceState.order_limit set for each turn of a core
 device.c XtensaDeviceState.windows made at startup
 device.c XtensaDeviceState.numeric_values settings
 device.c XtensaDeviceState.numeric_value_count settings

@@ -73,6 +73,7 @@ set(XTENSA_CPU_SOURCES
   src/cpu/config/cpu_config.c
   src/cpu/decoder/xtensa_decode.c
   src/cpu/decoder/xtensa_instructions.c
+  src/cpu/exec/xtensa_batch.c
   src/cpu/exec/xtensa_boolean.c
   src/cpu/exec/xtensa_branch.c
   src/cpu/exec/xtensa_exec.c
@@ -138,6 +139,9 @@ if(BUILD_TESTING)
   if(ATHRILL_ENABLE_MULTI_INSTANCE)
     set_tests_properties(programs PROPERTIES ENVIRONMENT "ATHRILL_TEST_MACHINES=1")
   endif()
+
+  add_test(NAME batches COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/test_batches.py"
+    $<TARGET_FILE:athrill3> "${ATHRILL_DEVICE_DIR}/boards/esp32s3/esp32s3.dtb")
 
   # With the ROM, which is not part of this repository: README.md
   set(XTENSA_ESP32S3_ROM "" CACHE FILEPATH "esp32s3_rev0_rom.elf, for the test boot")

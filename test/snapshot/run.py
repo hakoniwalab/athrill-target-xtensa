@@ -19,7 +19,7 @@ TEST = pathlib.Path(__file__).resolve().parents[1]
 # The CPU part: src/cpu/xtensa_state.c and src/device/device.c. Offsets of what is looked at or damaged here
 AFTER_CORES = 50
 LCOUNT, PS, VECBASE = 280, 284, 408
-HALT_FLAGS = -3
+HALT_FLAGS = -4
 PS_EXCM = 0x10
 
 # us from a restore to the save that is compared: time for what was lost to be missed. In the stretches it is 1.
@@ -83,7 +83,7 @@ def look(data, hits):
     if data[-1]:
         hits.add("reset of core 1 is due")
     # The watchdog has reset the chip: core 0 is in its first instructions again.
-    if struct.unpack_from("<Q", cores[0], size - 11)[0] < 10:
+    if struct.unpack_from("<Q", cores[0], size - 12)[0] < 10:
         hits.add("system reset")
 
 
@@ -152,7 +152,7 @@ class Sweep:
         """A damaged value is found before the program goes on."""
         for offset, code, value, reason in ((VECBASE, "<I", 1, "misaligned vecbase"),
                                             (PS, "<I", 1 << 19, "ps"),
-                                            (-AFTER_CORES, "<I", 5, "a clock of the CPU that cannot be")):
+                                            (-AFTER_CORES, "<I", 1, "a clock of the CPU that cannot be")):
             bad = self.work / "bad"
             shutil.copytree(self.work / f"at-{time}", bad)
             manifest = json.loads((bad / "snapshot.json").read_text())

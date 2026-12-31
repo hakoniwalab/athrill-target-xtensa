@@ -136,6 +136,9 @@ static Std_ReturnType execute_one(CpuCoreType *cpu_core)
 	if (err == STD_E_OK) {
 		core->instructions++;
 	}
+	else if (err == XTENSA_E_ORDER) {
+		return err;
+	}
 	else if (err != XTENSA_E_EXCEPTION) {
 		report_stop(core, entry);
 		return err;

@@ -25,11 +25,15 @@ typedef struct {
 void xtensa_cpu_clock_set(XtensaCpuClock *cpu, uint64 clock, uint64 cpu_hz, uint64 machine_hz);
 uint64 xtensa_cpu_clock_cycles(const XtensaCpuClock *cpu, uint64 clock);
 
-/* At a slower rate, period is not 0: */
-
-/* Goes on to a clock. FALSE: no cycle begins in it, and the cores wait. */
+/* Goes on to a clock. FALSE: no cycle has begun since the last one. */
 std_bool xtensa_cpu_clock_advance(XtensaCpuClock *cpu, uint64 clock);
-/* The clocks from now until so many cycles have begun */
+/* A cycle begins in the present clock; also at the full rate. Not in the one that had the change of the rate. */
+static inline std_bool xtensa_cpu_clock_begins(const XtensaCpuClock *cpu)
+{
+	return (cpu->period == 0U) || ((cpu->part < cpu->step) && ((cpu->clock - cpu->cycles) != cpu->behind));
+}
+
+/* The clocks from now until so many cycles have begun, at a slower rate: period is not 0 */
 uint64 xtensa_cpu_clock_until(const XtensaCpuClock *cpu, uint64 cycles);
 
 #endif

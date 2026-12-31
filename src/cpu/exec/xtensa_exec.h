@@ -31,6 +31,7 @@ extern const XtensaExecutor xtensa_executors[XTENSA_INSTRUCTION_NUM];
  * exception. An executor returns the result of these: XTENSA_E_EXCEPTION.
  */
 #define XTENSA_E_EXCEPTION 100
+#define XTENSA_E_ORDER 101	/* nothing was done: the other core has to come first (xtensa_batch.c) */
 Std_ReturnType xtensa_exception(TargetCoreType *core, uint32 cause);
 Std_ReturnType xtensa_address_exception(TargetCoreType *core, uint32 cause, uint32 address);
 

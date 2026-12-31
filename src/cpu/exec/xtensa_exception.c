@@ -94,6 +94,7 @@ void xtensa_stop(TargetCoreType *core, std_bool stop)
 	if (stop) {
 		core->was_halt = core->is_halt;
 		core->is_halt = TRUE;
+		core->stop_is_new = TRUE;
 	}
 	else {
 		core->is_halt = core->was_halt;
